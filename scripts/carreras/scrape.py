@@ -204,6 +204,17 @@ def carreiras_galegas():
             print("  texto:", d.find_element(By.TAG_NAME, "body").text[:1500].replace("\n", " | "))
             with open("fga_debug.html", "w", encoding="utf-8") as f:
                 f.write(d.page_source)
+            sp = BeautifulSoup(d.page_source, "html.parser")
+            for t in sp(["script", "style", "svg", "noscript"]):
+                t.decompose()
+            links = [a for a in sp.find_all("a", href=True) if "/event" in a["href"]][:6]
+            print("  enlaces:", [(a["href"], a.get_text(" ", strip=True)[:50]) for a in links])
+            if links:
+                n = links[0]
+                for _ in range(5):
+                    print("  padre:", n.name, n.get("class"))
+                    n = n.parent
+                print("  html:", str(n)[:6000])
             raise
         time.sleep(2)
         soup = BeautifulSoup(d.page_source, "html.parser")
