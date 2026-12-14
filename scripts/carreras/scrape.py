@@ -207,11 +207,12 @@ def carreiras_galegas():
             sp = BeautifulSoup(d.page_source, "html.parser")
             for t in sp(["script", "style", "svg", "noscript"]):
                 t.decompose()
-            links = [a for a in sp.find_all("a", href=True) if "/event" in a["href"]][:6]
+            links = [a for a in sp.find_all("a", href=True)
+                     if a["href"].count("/") >= 3 and "MUGARDOS" in a.get_text().upper()][:6]
             print("  enlaces:", [(a["href"], a.get_text(" ", strip=True)[:50]) for a in links])
             if links:
                 n = links[0]
-                for _ in range(5):
+                for _ in range(4):
                     print("  padre:", n.name, n.get("class"))
                     n = n.parent
                 print("  html:", str(n)[:6000])
