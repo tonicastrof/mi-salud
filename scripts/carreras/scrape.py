@@ -196,7 +196,15 @@ def carreiras_galegas():
     d = webdriver.Chrome(options=o)
     try:
         d.get(FGA + "/events")
-        WebDriverWait(d, 40).until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, "tbody tr td a")))
+        try:
+            WebDriverWait(d, 40).until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, "tbody tr td a")))
+        except Exception:
+            # Para saber qué ha cambiado en la web cuando deja de encontrar la tabla
+            print("  URL:", d.current_url, "| título:", d.title)
+            print("  texto:", d.find_element(By.TAG_NAME, "body").text[:1500].replace("\n", " | "))
+            with open("fga_debug.html", "w", encoding="utf-8") as f:
+                f.write(d.page_source)
+            raise
         time.sleep(2)
         soup = BeautifulSoup(d.page_source, "html.parser")
         out, vistos = [], set()
