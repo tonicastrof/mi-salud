@@ -43,13 +43,6 @@ jobs:
       - name: Descargar las carreras
         run: python scripts/carreras/scrape.py carreras.json geo.json
 
-      - name: Página de Carreiras Galegas si falla
-        if: always() && hashFiles('fga_debug.html') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: fga-debug
-          path: fga_debug.html
-
       - name: Muestra
         run: |
           python - <<'PY'

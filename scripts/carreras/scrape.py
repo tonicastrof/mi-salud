@@ -5,7 +5,7 @@ Lo ejecuta .github/workflows/carreras.yml una vez al día (o a mano con
 app lo lee de ahí (api/_lib/races.py). Basado en los scrapers que ya usaba:
 
 - Carreiras Galegas (www.carreirasgalegas.com/events): es una app Angular, así
-  que se abre con un navegador sin ventana y se leen las tablas del
+  que se abre con un navegador sin ventana y se leen las tarjetas del
   calendario (fecha, nombre, lugar). De las próximas semanas se entra además
   en la ficha para sacar la hora y el circuito.
 - CCNorte (ccnorte.com): HTML normal; de cada evento salen las categorías con
@@ -57,6 +57,24 @@ def fecha_gl(txt):
         return date(int(p[4]), MESES_GL[p[2]], int(p[0]))
     except (IndexError, KeyError, ValueError):
         return None
+
+
+def fecha_tarjeta(txt, hoy=None):
+    """«domingo 20 dec.» → date. La tarjeta no trae año: el calendario solo
+    muestra las próximas, así que un mes ya pasado es del año siguiente."""
+    hoy = hoy or date.today()
+    m = re.search(r"(\d{1,2})\s+([a-zñ]+)", txt.lower())
+    if not m or m.group(2) not in MESES_GL:
+        return None
+    dia, mes = int(m.group(1)), MESES_GL[m.group(2)]
+    for anio in (hoy.year, hoy.year + 1):
+        try:
+            dt = date(anio, mes, dia)
+        except ValueError:
+            continue
+        if dt >= hoy - timedelta(days=31):
+            return dt
+    return None
 
 
 def metros(txt):
@@ -197,48 +215,40 @@ def carreiras_galegas():
     try:
         d.get(FGA + "/events")
         try:
-            WebDriverWait(d, 40).until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, "tbody tr td a")))
+            WebDriverWait(d, 40).until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, "article.ev h3 a")))
         except Exception:
-            # Para saber qué ha cambiado en la web cuando deja de encontrar la tabla
+            # Si vuelven a cambiar la web, que el log diga qué se ve en vez de un TimeoutException a secas
             print("  URL:", d.current_url, "| título:", d.title)
             print("  texto:", d.find_element(By.TAG_NAME, "body").text[:1500].replace("\n", " | "))
-            with open("fga_debug.html", "w", encoding="utf-8") as f:
-                f.write(d.page_source)
-            sp = BeautifulSoup(d.page_source, "html.parser")
-            for t in sp(["script", "style", "svg", "noscript"]):
-                t.decompose()
-            links = [a for a in sp.find_all("a", href=True)
-                     if a["href"].count("/") >= 3 and "MUGARDOS" in a.get_text().upper()][:6]
-            print("  enlaces:", [(a["href"], a.get_text(" ", strip=True)[:50]) for a in links])
-            if links:
-                n = links[0]
-                for _ in range(4):
-                    print("  padre:", n.name, n.get("class"))
-                    n = n.parent
-                print("  html:", str(n)[:6000])
             raise
         time.sleep(2)
         soup = BeautifulSoup(d.page_source, "html.parser")
         out, vistos = [], set()
-        for tr in soup.select("tbody tr"):
-            tds = tr.find_all("td")
-            a = tds[1].find("a") if len(tds) >= 3 else None
-            if not a or not a.get("href"):
+        # Desde noviembre de 2026 el calendario son tarjetas, no una tabla:
+        # <article class="ev"> con p.ev-date («domingo 20 dec.», sin año),
+        # h3 > a (nombre y ficha), p.ev-place y a.reg (regulamento)
+        for card in soup.select("article.ev"):
+            a = card.select_one("h3 a[href]")
+            fecha = card.select_one(".ev-date")
+            if not a or not fecha:
                 continue
-            dt = fecha_gl(tds[0].get_text(" ", strip=True))
+            dt = fecha_tarjeta(fecha.get_text(" ", strip=True))
             href = a["href"]
             rid = href.rstrip("/").split("/")[-1]
-            if not dt or rid in vistos:
+            if not dt or rid in vistos:     # las destacadas salen también en su mes
                 continue
             vistos.add(rid)
-            reg = tds[3].find("a") if len(tds) > 3 else None
+            lugar = card.select_one(".ev-place")
+            reg = card.select_one("a.reg[href]")
             out.append({
                 "source": "carreirasgalegas", "id": "fga-" + rid,
                 "name": a.get_text(" ", strip=True), "date": dt.isoformat(),
-                "place": tds[2].get_text(" ", strip=True) or None, "region": "Galicia",
+                "place": (lugar.get_text(" ", strip=True) if lugar else "") or None, "region": "Galicia",
                 "url": FGA + href if href.startswith("/") else href,
-                "regulation": reg.get("href") if reg else None,
+                "regulation": reg["href"] if reg else None,
             })
+        if not out:
+            raise RuntimeError("el calendario no tiene tarjetas de carreras")
 
         # Ficha de las próximas: hora y circuito
         hasta = (date.today() + timedelta(days=DIAS_FICHA)).isoformat()
