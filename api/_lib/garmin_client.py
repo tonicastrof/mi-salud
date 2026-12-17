@@ -22,6 +22,16 @@ def _safe(val, default=0):
     return val if val is not None else default
 
 
+def _measured(val):
+    """Valor fisiológico medido, o None. Garmin manda 0 o null cuando el reloj
+    no midió (SpO₂ desactivado, noche sin reloj...): eso no es un 0 real y no
+    debe verse como «SpO₂ 0 %»."""
+    try:
+        return val if val is not None and float(val) > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _ms_to_time(ms):
     """Convierte timestamp en milisegundos a HH:MM."""
     if not ms:
@@ -120,17 +130,17 @@ class GarminClient:
                 "distance_km": round(_safe(s.get("totalDistanceMeters")) / 1000, 1),
                 "active_minutes": active_sec // 60,
                 "floors_climbed": int(_safe(s.get("floorsAscended"))),
-                "resting_hr": _safe(s.get("restingHeartRate")),
-                "min_hr": _safe(s.get("minHeartRate")),
-                "max_hr": _safe(s.get("maxHeartRate")),
+                "resting_hr": _measured(s.get("restingHeartRate")),
+                "min_hr": _measured(s.get("minHeartRate")),
+                "max_hr": _measured(s.get("maxHeartRate")),
                 "avg_stress": _safe(s.get("averageStressLevel")),
                 "max_stress": _safe(s.get("maxStressLevel")),
                 "body_battery_high": _safe(s.get("bodyBatteryHighestValue")),
                 "body_battery_low": _safe(s.get("bodyBatteryLowestValue")),
                 "body_battery_current": _safe(s.get("bodyBatteryMostRecentValue")),
-                "avg_spo2": _safe(s.get("averageSpo2")),
-                "lowest_spo2": _safe(s.get("lowestSpo2")),
-                "avg_respiration": _safe(s.get("averageRespirationValue")),
+                "avg_spo2": _measured(s.get("averageSpo2")),
+                "lowest_spo2": _measured(s.get("lowestSpo2")),
+                "avg_respiration": _measured(s.get("averageRespirationValue")),
             }
         except Exception as e:
             logger.error(f"daily: {e}")
@@ -274,6 +284,10 @@ class GarminClient:
                 "last_night": _safe(s.get("lastNight")),
                 "last_night_avg": _safe(s.get("lastNightAvg")),
                 "status": s.get("status", "UNKNOWN"),
+                # Rango «equilibrado» que Garmin calcula con tus últimas
+                # semanas: es tu normal, no un rango genérico de 20-100 ms.
+                "baseline_low": _measured((s.get("baseline") or {}).get("balancedLow")),
+                "baseline_high": _measured((s.get("baseline") or {}).get("balancedUpper")),
             }
         except Exception as e:
             logger.error(f"hrv: {e}")

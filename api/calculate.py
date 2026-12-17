@@ -19,7 +19,7 @@ class handler(BaseHTTPRequestHandler):
             if not garmin and not strava:
                 self._r(404, {"error": "No hay datos. Pulsa Sync primero."})
                 return
-            metrics = calculate_all(garmin, strava)
+            metrics = calculate_all(garmin, strava, previous=load("metrics") or {})
             metrics["calculated_at"] = ahora().isoformat()
             save("metrics", metrics)
             meta = load("meta") or {}

@@ -6,6 +6,23 @@ from _lib.cache import load
 from _lib.analytics import build_analytics
 from _lib.auth import authorized, deny
 from _lib.workouts import mark_done
+from _lib.strava_client import sport_category
+
+
+def _normalize(activities):
+    """Las actividades guardadas antes de este cambio traen el pádel o la
+    fuerza como "Run". Se recalcula la categoría desde sport_type para que se
+    vea bien sin esperar al próximo sync."""
+    out = []
+    for a in activities or []:
+        if a.get("sport_type"):
+            cat = sport_category(a["sport_type"])
+            if cat != a.get("sport"):
+                a = dict(a, sport=cat)
+                if cat != "Run":
+                    a["pace"] = None
+        out.append(a)
+    return out
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -16,6 +33,7 @@ class handler(BaseHTTPRequestHandler):
         m = load("metrics") or {}
         meta = load("meta") or {}
         plan = load("garmin_plan") or {}
+        acts = _normalize(s.get("activities", []))
 
         payload = {
             "meta": meta,
@@ -39,10 +57,10 @@ class handler(BaseHTTPRequestHandler):
             "rhr_trend": g.get("rhr_trend", []),
             "body_battery_week": g.get("body_battery_week", []),
             # Garmin Coach / calendario
-            "scheduled_workouts": mark_done(plan.get("workouts"), s.get("activities")),
+            "scheduled_workouts": mark_done(plan.get("workouts"), acts),
             # Strava
-            "activities": s.get("activities", []),
-            "analytics": build_analytics(s.get("activities", [])),
+            "activities": acts,
+            "analytics": build_analytics(acts),
             "gear": s.get("gear", []),
             "zones": s.get("zones", {}),
             # Calculadas
@@ -53,6 +71,9 @@ class handler(BaseHTTPRequestHandler):
             "training_summary": m.get("training_summary", {}),
             "vo2max_estimated": m.get("vo2max_estimated"),
             "vo2max_source": m.get("vo2max_source"),
+            "vo2max_running_date": m.get("vo2max_running_date"),
+            "vo2max_from_ftp": m.get("vo2max_from_ftp"),
+            "race_basis": m.get("race_basis"),
         }
 
         self.send_response(200)

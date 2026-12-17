@@ -101,7 +101,7 @@ def _calculate(meta):
     strava = load("strava") or {}
     if not garmin and not strava:
         raise RuntimeError("No hay datos que calcular")
-    metrics = calculate_all(garmin, strava)
+    metrics = calculate_all(garmin, strava, previous=load("metrics") or {})
     metrics["calculated_at"] = ahora().isoformat()
     save("metrics", metrics)
     meta["metrics_calculated"] = metrics["calculated_at"]

@@ -186,7 +186,7 @@ def build_context(garmin: dict, strava: dict, metrics: dict,
     ]))
 
     # ─── Predicciones ───
-    parts.append(_block("Predicción de carreras (desde VO₂max)", [
+    parts.append(_block("Predicción de carreras (Riegel desde su mejor carrera reciente)", [
         f"- {p['distance']}: {p['time']} ({p['pace']})"
         for p in metrics.get("race_predictions", [])
     ]))

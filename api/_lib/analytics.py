@@ -14,7 +14,7 @@ WEEKDAYS_SHORT = ["L", "M", "X", "J", "V", "S", "D"]
 MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun",
          "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
-SPORT_LABELS = {"Run": "Correr", "Ride": "Bici", "Hike": "Senderismo"}
+SPORT_LABELS = {"Run": "Correr", "Ride": "Bici", "Hike": "Senderismo", "Other": "Otros"}
 
 
 def _date(a):
@@ -43,7 +43,14 @@ def _fmt_pace(sec_per_km):
 
 def _empty_bucket():
     return {"km": 0.0, "hours": 0.0, "elev": 0, "effort": 0, "count": 0,
-            "calories": 0, "by_sport": {}}
+            "calories": 0, "by_sport": {},
+            # Separado por deporte: 125 km mezclando bici y carrera no dicen
+            # nada de cómo va la preparación de una maratón.
+            "run_km": 0.0, "ride_km": 0.0, "other_km": 0.0,
+            "run_hours": 0.0, "long_run_km": 0.0,
+            # km de carrera acumulados al final de cada día (lun..dom), para
+            # comparar la semana en curso con las anteriores al MISMO punto.
+            "run_km_by_dow": [0.0] * 7}
 
 
 def _add(bucket, a):
@@ -54,8 +61,20 @@ def _add(bucket, a):
     bucket["calories"] += a.get("calories", 0) or 0
     bucket["count"] += 1
     sport = a.get("sport", "Other")
-    bucket["by_sport"][sport] = round(
-        bucket["by_sport"].get(sport, 0) + (a.get("distance", 0) or 0), 1)
+    dist = a.get("distance", 0) or 0
+    bucket["by_sport"][sport] = round(bucket["by_sport"].get(sport, 0) + dist, 1)
+    if sport == "Run":
+        bucket["run_km"] += dist
+        bucket["run_hours"] += (a.get("moving_time_sec", 0) or 0) / 3600
+        bucket["long_run_km"] = max(bucket["long_run_km"], dist)
+        d = _date(a)
+        if d:
+            for i in range(d.weekday(), 7):
+                bucket["run_km_by_dow"][i] += dist
+    elif sport == "Ride":
+        bucket["ride_km"] += dist
+    else:
+        bucket["other_km"] += dist
 
 
 def _round(bucket):
@@ -63,6 +82,9 @@ def _round(bucket):
     bucket["hours"] = round(bucket["hours"], 1)
     bucket["elev"] = round(bucket["elev"])
     bucket["effort"] = round(bucket["effort"])
+    for k in ("run_km", "ride_km", "other_km", "run_hours", "long_run_km"):
+        bucket[k] = round(bucket[k], 1)
+    bucket["run_km_by_dow"] = [round(x, 1) for x in bucket["run_km_by_dow"]]
     return bucket
 
 
@@ -290,6 +312,7 @@ def pace_trend(activities: list, sport: str = "Run", limit: int = 24) -> list:
         if dist < 1 or secs <= 0:
             continue
         pace_sec = secs / dist
+        hr = a.get("avg_hr") or 0
         rows.append({
             "date": d.isoformat(),
             "label": f"{d.day} {MESES[d.month - 1]}",
@@ -297,7 +320,11 @@ def pace_trend(activities: list, sport: str = "Run", limit: int = 24) -> list:
             "pace_sec": round(pace_sec),
             "pace": _fmt_pace(pace_sec),
             "speed": round(dist / (secs / 3600), 1),
-            "hr": round(a.get("avg_hr") or 0) or None,
+            "hr": round(hr) or None,
+            # Eficiencia aeróbica: metros por latido (m/min ÷ ppm). Sube si
+            # vas más rápido a la misma FC. Compara salidas de ritmos
+            # distintos mejor que el ritmo a secas.
+            "eff": round((dist * 1000 / (secs / 60)) / hr, 2) if hr > 0 else None,
             "effort": a.get("effort", 0) or 0,
             "elev": a.get("elevation", 0) or 0,
             "name": a.get("name", ""),
@@ -397,12 +424,20 @@ def build_analytics(activities: list) -> dict:
     avg_hours = round(sum(w["hours"] for w in done) / n, 1)
     avg_load = round(sum(w["effort"] for w in done) / n)
 
-    # Proyección de la semana en curso al ritmo que lleva, para poder
-    # compararla con semanas completas sin comparar 5 días contra 7.
+    # Proyección de la semana en curso al ritmo que lleva (se mantiene por
+    # compatibilidad, pero engaña: si la tirada larga es el domingo, un jueves
+    # siempre sale «abajo»).
     elapsed = this_week.get("days_elapsed") or 7
     factor = 7 / elapsed
     proj_km = round(this_week.get("km", 0) * factor, 1)
     proj_load = round(this_week.get("effort", 0) * factor)
+
+    # Comparación justa: km de CARRERA hasta hoy contra lo que llevabas en las
+    # 4 semanas anteriores al mismo día de la semana.
+    dow = elapsed - 1
+    same_point = [w["run_km_by_dow"][dow] for w in done]
+    avg_run_same_point = round(sum(same_point) / n, 1) if done else 0
+    avg_run_week = round(sum(w["run_km"] for w in done) / n, 1) if done else 0
 
     return {
         "weekly": weeks,
@@ -430,6 +465,11 @@ def build_analytics(activities: list) -> dict:
             "avg_week_hours_4w": avg_hours,
             "avg_week_load_4w": avg_load,
             "avg_weeks_used": len(done),
+            # Carrera a pie, que es lo que cuenta para la maratón
+            "this_week_run_km": this_week.get("run_km", 0),
+            "this_week_ride_km": this_week.get("ride_km", 0),
+            "avg_run_km_same_point_4w": avg_run_same_point,
+            "avg_run_week_km_4w": avg_run_week,
             # Ventana móvil de 7 días (hoy-6 → hoy): la que usa el ACWR.
             "last_7d_load": round(rolling_load(activities, 7)),
             "last_7d_km": round(sum(

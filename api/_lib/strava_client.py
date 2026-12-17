@@ -18,6 +18,44 @@ TOKEN_FILE = Path("/tmp/.strava_tokens.json")
 API_BASE = "https://www.strava.com/api/v3"
 
 
+
+# Categorías que entiende la app. Antes cualquier tipo desconocido (pádel,
+# fuerza, yoga...) caía en "Run" y sumaba km y ritmos a la carrera.
+RUN_TYPES = {"Run", "TrailRun", "Trail Run", "VirtualRun"}
+RIDE_TYPES = {"Ride", "VirtualRide", "EBikeRide", "MountainBikeRide",
+              "GravelRide", "EMountainBikeRide", "Velomobile", "Handcycle"}
+HIKE_TYPES = {"Hike", "Walk", "RockClimbing", "Snowshoe"}
+
+
+def sport_category(sport_type):
+    """Run / Ride / Hike o "Other" para todo lo demás."""
+    if sport_type in RUN_TYPES:
+        return "Run"
+    if sport_type in RIDE_TYPES:
+        return "Ride"
+    if sport_type in HIKE_TYPES:
+        return "Hike"
+    return "Other"
+
+
+def list_calories(a, sport_cat):
+    """
+    Calorías de una actividad del listado de Strava, o None si no se saben.
+
+    El listado no trae `calories` (solo el detalle). Lo que trae es
+    `kilojoules`: el trabajo mecánico del medidor de potencia. En bici las kcal
+    gastadas son ≈ los kJ (eficiencia ~24 % × 4,184 kJ/kcal ≈ 1), que es lo que
+    usa la propia Strava. Antes se multiplicaba por 0,239 —eso convierte kJ en
+    kcal *mecánicas*— y salían cuatro veces menos: 196 kcal para 8,7 km.
+    En carrera la potencia del reloj no sirve para eso, así que mejor nada.
+    """
+    if a.get("calories"):
+        return round(a["calories"])
+    if sport_cat == "Ride" and a.get("kilojoules"):
+        return round(a["kilojoules"])
+    return None
+
+
 class StravaClient:
     def __init__(self):
         self.client_id = os.getenv("STRAVA_CLIENT_ID")
@@ -128,7 +166,9 @@ class StravaClient:
 
         activities = []
         for a in raw:
-            sport = a.get("type", "")
+            # sport_type es el campo nuevo y el único que distingue pádel,
+            # gravel, trail...; `type` es el antiguo y lo mete todo en Workout.
+            sport = a.get("sport_type") or a.get("type", "")
             distance_km = round(a.get("distance", 0) / 1000, 1)
             moving_sec = a.get("moving_time", 0)
             elapsed_sec = a.get("elapsed_time", 0)
@@ -145,20 +185,13 @@ class StravaClient:
             # Ritmo (correr/senderismo) o velocidad (bici)
             pace = None
             avg_speed = None
-            if sport in ("Run", "Trail Run", "Hike", "Walk") and distance_km > 0:
+            if sport_cat in ("Run", "Hike") and distance_km > 0:
                 pace_sec = moving_sec / distance_km
                 pace = f"{int(pace_sec // 60)}:{int(pace_sec % 60):02d}"
-            elif distance_km > 0:
+            elif distance_km > 0 and moving_sec > 0:
                 avg_speed = f"{round(distance_km / (moving_sec / 3600), 1)} km/h"
 
-            # Mapear tipo a categoría simple
-            sport_cat = "Run"
-            if sport in ("Ride", "VirtualRide", "EBikeRide", "MountainBikeRide"):
-                sport_cat = "Ride"
-            elif sport in ("Hike", "Walk", "RockClimbing"):
-                sport_cat = "Hike"
-            elif sport in ("Run", "Trail Run", "VirtualRun"):
-                sport_cat = "Run"
+            sport_cat = sport_category(sport)
 
             start_local = a.get("start_date_local", "") or ""
             try:
@@ -181,7 +214,7 @@ class StravaClient:
                 "moving_time_sec": moving_sec,
                 "elapsed_time_sec": elapsed_sec,
                 "elevation": round(a.get("total_elevation_gain", 0)),
-                "calories": round(a.get("calories", 0) or a.get("kilojoules", 0) * 0.239 or 0),
+                "calories": list_calories(a, sport_cat),
                 "effort": a.get("suffer_score", 0) or 0,
                 "pace": pace,
                 "avg_speed": avg_speed,
@@ -201,7 +234,7 @@ class StravaClient:
                 "pace_sec": round(moving_sec / distance_km) if distance_km > 0 else None,
                 "speed_kmh": round(distance_km / (moving_sec / 3600), 1) if moving_sec > 0 and distance_km > 0 else None,
                 "polyline": (a.get("map") or {}).get("summary_polyline", ""),
-                "icon": "🏃" if sport_cat == "Run" else "🚴" if sport_cat == "Ride" else "⛰️",
+                "icon": {"Run": "🏃", "Ride": "🚴", "Hike": "⛰️"}.get(sport_cat, "🏋️"),
             })
 
         return activities
@@ -220,7 +253,7 @@ class StravaClient:
             dt = datetime.fromisoformat(iso_date.replace("Z", "+00:00"))
             meses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun",
                      "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
-            return f"{dt.day} {meses[dt.month - 1]}"
+            return f"{dt.day} {meses[dt.month - 1]} {dt.year}"
         except Exception:
             return iso_date[:10]
 
