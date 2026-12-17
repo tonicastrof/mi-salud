@@ -182,6 +182,8 @@ class StravaClient:
                 else f"{mins}:{secs:02d}"
             )
 
+            sport_cat = sport_category(sport)
+
             # Ritmo (correr/senderismo) o velocidad (bici)
             pace = None
             avg_speed = None
@@ -191,7 +193,6 @@ class StravaClient:
             elif distance_km > 0 and moving_sec > 0:
                 avg_speed = f"{round(distance_km / (moving_sec / 3600), 1)} km/h"
 
-            sport_cat = sport_category(sport)
 
             start_local = a.get("start_date_local", "") or ""
             try:

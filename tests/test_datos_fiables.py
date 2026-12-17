@@ -125,3 +125,30 @@ def test_eficiencia_en_tendencia_de_carrera():
     rows = analytics.pace_trend([act(1, km=10, secs=3000, avg_hr=150)])
     # 200 m/min ÷ 150 ppm
     assert rows[0]["eff"] == 1.33
+
+
+# ─── Sync de Strava: procesar el listado de punta a punta ───
+
+def test_listado_de_strava_se_procesa_entero():
+    """Un fallo aquí tira el sync entero y la app se queda con lo de ayer."""
+    from _lib.strava_client import StravaClient
+    s = StravaClient.__new__(StravaClient)
+    raw = [
+        {"id": 1, "name": "3x8min", "type": "Run", "sport_type": "Run", "distance": 12106.0,
+         "moving_time": 3077, "elapsed_time": 3148, "total_elevation_gain": 10,
+         "start_date_local": "2026-12-17T17:55:13Z", "average_heartrate": 160,
+         "suffer_score": 105, "kilojoules": 900, "map": {"summary_polyline": ""}},
+        {"id": 2, "name": "Bici", "type": "Ride", "sport_type": "GravelRide", "distance": 50056.0,
+         "moving_time": 7823, "elapsed_time": 8395, "start_date_local": "2026-12-05T10:20:05Z",
+         "kilojoules": 1271},
+        {"id": 3, "name": "Pádel", "type": "Workout", "sport_type": "Padel", "distance": 0,
+         "moving_time": 5400, "elapsed_time": 5400, "start_date_local": "2026-12-03T19:00:00Z"},
+    ]
+    pages = iter([raw, []])
+    s._get = lambda ep, params=None: next(pages)
+    acts = s.get_activities(count=200)
+    run, ride, padel = acts
+    assert (run["sport"], run["date"], run["pace"], run["calories"]) == ("Run", "2026-12-17", "4:14", None)
+    assert run["date_formatted"] == "17 Dic 2026"
+    assert (ride["sport"], ride["calories"], ride["avg_speed"]) == ("Ride", 1271, "23.1 km/h")
+    assert (padel["sport"], padel["pace"], padel["avg_speed"]) == ("Other", None, None)
