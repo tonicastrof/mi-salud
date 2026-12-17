@@ -841,12 +841,15 @@ function Hoy({t,rd,sl,hrv,workouts,onPlan}){
 
 // ─── Objetivo: Maratón de Zaragoza ───
 // Fecha según los calendarios (marathons.com, Finishers): domingo 18 de abril
-// de 2027. Si te apuntas en Carreras a una maratón, manda esa.
+// de 2027. Si está apuntada en Carreras, manda la fecha de allí.
 const OBJETIVO={name:"Maratón de Zaragoza",date:"2027-04-18",km:42.195,weeks:24};
 // Fases de un plan de 24 semanas (aprox.): base, construcción, específico, afinamiento
 function fase(sem,tot){const f=sem/tot;return f<=1/3?"Base":f<=2/3?"Construcción":sem<=tot-3?"Específico":"Afinamiento"}
 function Objetivo({t,data,races,compact}){
-  const r=(races||[]).find(x=>x.signed&&(x.km||[]).some(k=>k>40)&&daysTo(x.date)>=0);
+  // Solo cuenta la Maratón de Zaragoza: otras pruebas largas a las que estés
+  // apuntado (un trail de 40+ km) no son el objetivo principal. Si está en
+  // Carreras y apuntada, se usa su fecha.
+  const r=(races||[]).find(x=>x.signed&&/zaragoza/i.test(x.name||"")&&/marat/i.test(x.name||"")&&daysTo(x.date)>=0);
   const g=r?{name:r.name,date:r.date,km:42.195,weeks:OBJETIVO.weeks}:OBJETIVO;
   const n=daysTo(g.date);if(n<0)return null;
   const semRest=Math.ceil(n/7),sem=Math.max(1,Math.min(g.weeks,g.weeks-semRest+1)),fa=fase(sem,g.weeks);

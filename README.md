@@ -105,8 +105,8 @@ mi-salud-final/
 - Deportes por `sport_type` de Strava: pádel, fuerza, etc. van a «Otros» y no
   suman km ni ritmos de carrera. El volumen se separa en carrera y bici, y la
   semana en curso se compara con las anteriores **al mismo día de la semana**.
-- Bloque «Objetivo» (Maratón de Zaragoza, 18-abr-2027; o la maratón a la que
-  te apuntes en Carreras) en Resumen y Coach: cuenta atrás, semana del plan,
+- Bloque «Objetivo» (Maratón de Zaragoza, 18-abr-2027; si está apuntada en
+  Carreras, con la fecha de allí; otras pruebas largas no cuentan) en Resumen y Coach: cuenta atrás, semana del plan,
   km hechos vs planificados, tirada larga por semana y evolución de la
   predicción.
 - Volumen por semana y por mes (16 semanas / 12 meses)
