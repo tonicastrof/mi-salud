@@ -28,7 +28,7 @@ input[type=date]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:0.6}
 <script>
 const{useState,useEffect,useCallback}=React;
 const h=React.createElement;
-const{LineChart,Line,AreaChart,Area,BarChart,Bar,ComposedChart,XAxis,YAxis,Tooltip,ResponsiveContainer,Cell,ReferenceLine}=Recharts;
+const{LineChart,Line,AreaChart,Area,BarChart,Bar,ComposedChart,XAxis,YAxis,Tooltip,ResponsiveContainer,Cell,ReferenceLine,ReferenceArea}=Recharts;
 // Si la API pide sesión (401), la app enseña la pantalla de contraseña
 let onNeedLogin=()=>{};
 const api=(p)=>fetch("/api/"+p).then(r=>{if(r.status===401)onNeedLogin();return r.json()});
@@ -120,6 +120,22 @@ function decodePolyline(s){const p=[];let i=0,la=0,ln=0;while(i<s.length){let b,
 // ─── Utilidades ───
 function fmtPace(sec){if(!sec||sec<=0)return"—";return Math.floor(sec/60)+":"+String(Math.round(sec%60)).padStart(2,"0")}
 function dias(n){return n===1?"1 día":n+" días"}
+// Número con coma decimal (es-ES). dec=null deja los decimales que tenga
+function nf(v,dec){if(v==null||v===""||isNaN(v))return"—";const n=Number(v);return dec==null?String(n).replace(".",","):n.toLocaleString("es-ES",{minimumFractionDigits:dec,maximumFractionDigits:dec})}
+// Medida fisiológica: 0 o vacío es «no medido», nunca un cero real
+const med=(v)=>v!=null&&v!==""&&Number(v)>0?v:null;
+const mu=(v,u)=>med(v)!=null?nf(v)+(u?" "+u:""):"—";
+// Estado de HRV de Garmin, en castellano
+const HRV_ST={BALANCED:"equilibrada",UNBALANCED:"desequilibrada",LOW:"baja",POOR:"muy baja",NONE:null,UNKNOWN:null};
+const hrvSt=(s)=>s?(HRV_ST[s]!==undefined?HRV_ST[s]:s.toLowerCase()):null;
+// Mejores esfuerzos de Strava: en km, sin millas
+const BE_ES={"400m":"400 m","1/2 mile":null,"1 mile":null,"2 mile":null,"1k":"1 km","5k":"5 km","10k":"10 km","15k":"15 km","10 mile":null,"20k":"20 km","Half-Marathon":"Media maratón","Marathon":"Maratón","30k":"30 km","50k":"50 km"};
+// Leyenda simple debajo de un gráfico: [{l,c,dash}]
+function Leyenda({items,t}){return h("div",{style:{display:"flex",gap:14,justifyContent:"center",flexWrap:"wrap"}},items.map((s,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:5}},
+  s.dash?h("span",{style:{width:14,height:0,borderTop:"2px dashed "+s.c}}):s.bar?h("span",{style:{width:10,height:10,borderRadius:2,background:s.c}}):h("span",{style:{width:14,height:2.5,borderRadius:2,background:s.c}}),
+  h("span",{style:{fontSize:11,color:t.sb}},s.l))))}
+const ax=(t)=>({tick:{fontSize:10,fill:t.mt},axisLine:false,tickLine:false});
+function fmtSec(s){s=Math.round(s||0);const H=Math.floor(s/3600),M=Math.floor(s%3600/60),S=s%60;return (H?H+":"+String(M).padStart(2,"0"):M)+":"+String(S).padStart(2,"0")}
 function fmtH(h){const H=Math.floor(h);const M=Math.round((h-H)*60);return H?H+"h"+(M?String(M).padStart(2,"0"):""):M+"m"}
 
 // ─── Markdown ligero (negritas, listas, código) para el entrenador ───
@@ -169,8 +185,11 @@ function Detail({a,onClose,t,onAsk}){
   if(pts.length>1){const las=pts.map(p=>p[0]),lns=pts.map(p=>p[1]);const mla=Math.min(...las),xla=Math.max(...las),mln=Math.min(...lns),xln=Math.max(...lns);const w=xln-mln||.001,ht=xla-mla||.001,sc=Math.min(260/w,150/ht);const mp=pts.map(p=>[(p[1]-mln)*sc+20,(xla-p[0])*sc+15]);const d=mp.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");const vw=w*sc+40,vh=ht*sc+30;
   svgC=h("div",{style:{background:"#0f172a",borderRadius:12,padding:10,display:"flex",justifyContent:"center",marginBottom:14}},h("svg",{viewBox:"0 0 "+vw+" "+vh,width:"100%",height:180,style:{maxWidth:400}},h("path",{d,fill:"none",stroke:color,strokeWidth:2.5,strokeLinecap:"round",opacity:0.3}),h("path",{d,fill:"none",stroke:color,strokeWidth:2.5,strokeLinecap:"round"}),h("circle",{cx:mp[0][0],cy:mp[0][1],r:5,fill:"#22c55e"}),h("circle",{cx:mp[mp.length-1][0],cy:mp[mp.length-1][1],r:5,fill:"#ef4444"})));}
 
-  const stats=[{l:"Distancia",v:a.distance+" km"},{l:"Tiempo",v:a.time},{l:"Desnivel",v:"↑"+a.elevation+"m"}];
-  if(a.pace)stats.push({l:"Ritmo",v:a.pace+"/km"});if(a.avg_speed)stats.push({l:"Vel.",v:a.avg_speed});if(a.avg_hr)stats.push({l:"FC",v:Math.round(a.avg_hr)+" bpm"});if(a.avg_watts)stats.push({l:"Potencia",v:Math.round(a.avg_watts)+"W"});if(a.calories)stats.push({l:"Calorías",v:a.calories});
+  const stats=[{l:"Distancia",v:nf(a.distance)+" km"},{l:"Tiempo",v:a.time},{l:"Desnivel",v:"↑"+a.elevation+" m"}];
+  if(a.pace)stats.push({l:"Ritmo",v:a.pace+"/km"});if(a.avg_speed)stats.push({l:"Vel.",v:nf(parseFloat(a.avg_speed))+" km/h"});if(a.avg_hr)stats.push({l:"FC",v:Math.round(a.avg_hr)+" bpm"});if(a.avg_watts)stats.push({l:"Potencia",v:Math.round(a.avg_watts)+" W"});
+  // Las calorías buenas son las del detalle de Strava; el listado no las trae
+  const kcal=(full&&full.calories)||a.calories;if(kcal)stats.push({l:"Calorías",v:kcal.toLocaleString("es-ES")+" kcal"});
+  if(a.effort)stats.push({l:"Carga (RE)",v:a.effort});
 
   const pts2=(full&&full.streams&&full.streams.points)||[];
   const has=k=>pts2.some(p=>p[k]!=null);
@@ -188,7 +207,10 @@ function Detail({a,onClose,t,onAsk}){
   const laps=(full&&full.laps)||[];
   const maxLapPace=laps.length?Math.max(...laps.map(l=>paceToSec(l.pace))):0;
   const minLapPace=laps.length?Math.min(...laps.map(l=>paceToSec(l.pace))):0;
-  const zones=((full&&full.zones)||[]).filter(z=>z.buckets&&z.buckets.length);
+  // Las zonas de potencia de Strava salen del FTP de BICI: en carrera todo cae
+  // en la última zona y no dicen nada, así que solo se enseñan en bici.
+  const zones=((full&&full.zones)||[]).filter(z=>z.buckets&&z.buckets.length&&(z.type!=="power"||a.sport==="Ride"));
+  const zTitle=(z)=>({heartrate:"Tiempo en zonas de FC",power:"Tiempo en zonas de potencia",pace:"Tiempo en zonas de ritmo"}[z.type]||"Tiempo en zonas ("+(z.type||"otras")+")");
 
   return h("div",{onClick:onClose,style:{position:"fixed",inset:0,zIndex:100,background:"rgba(0,0,0,0.5)",display:"flex",justifyContent:"center",alignItems:"flex-end",backdropFilter:"blur(4px)"}},
     h("div",{onClick:e=>e.stopPropagation(),style:{width:"100%",maxWidth:560,maxHeight:"92vh",background:t.bg,borderRadius:"20px 20px 0 0",overflow:"auto"}},
@@ -214,9 +236,9 @@ function Detail({a,onClose,t,onAsk}){
               h(Tooltip,{contentStyle:t.tip,labelFormatter:v=>"km "+(Math.round(v*10)/10),formatter:v=>[(isPace?fmtPace(v):Math.round(v))+cur.u,cur.l]}),
               h(Area,{type:"monotone",dataKey:"v",stroke:cur.c,strokeWidth:2,fill:cur.c,fillOpacity:0.13,dot:false})))),
         // Zonas de FC
-        zones.map((z,zi)=>h(Card,{key:zi,title:"Tiempo en zonas"+(z.type==="heartrate"?" de FC":z.type==="power"?" de potencia":""),accent:A.hr,t,style:{marginBottom:14}},
+        zones.map((z,zi)=>h(Card,{key:zi,title:zTitle(z),accent:z.type==="power"?A.fit:A.hr,t,style:{marginBottom:14}},
           z.buckets.map((b,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:8,marginBottom:5}},
-            h("span",{style:{width:24,fontSize:11,fontWeight:700,color:ZC[i]||t.sb}},b.zone),
+            h("span",{style:{width:24,fontSize:11,fontWeight:700,color:t.tx}},b.zone),
             h("div",{style:{flex:1,height:12,background:t.ph,borderRadius:6,overflow:"hidden"}},h("div",{style:{width:b.percent+"%",height:"100%",background:ZC[i]||t.sb,borderRadius:6,transition:"width .5s"}})),
             h("span",{style:{width:52,fontSize:11,fontWeight:600,color:t.tx,textAlign:"right"}},b.minutes+" min"),
             h("span",{style:{width:34,fontSize:11,color:t.sb,textAlign:"right"}},b.percent+"%"))))),
@@ -230,11 +252,12 @@ function Detail({a,onClose,t,onAsk}){
               l.hr>0&&h("span",{style:{width:42,fontSize:11,color:A.hr,textAlign:"right"}},l.hr+" bpm"),
               h("span",{style:{width:42,fontSize:11,color:t.mt,textAlign:"right"}},(l.elev>0?"↑":"")+l.elev+"m"))}))),
         // Mejores esfuerzos
-        full&&full.best_efforts&&full.best_efforts.length>0&&h(Card,{title:"Mejores esfuerzos",accent:A.vo2,t,style:{marginBottom:14}},
-          h("div",{style:{display:"flex",flexWrap:"wrap",gap:8}},full.best_efforts.map((b,i)=>
+        (()=>{const be=((full&&full.best_efforts)||[]).map(b=>({...b,name:BE_ES[b.name]!==undefined?BE_ES[b.name]:b.name})).filter(b=>b.name);
+        return be.length>0&&h(Card,{title:"Mejores esfuerzos",accent:A.vo2,t,style:{marginBottom:14}},
+          h("div",{style:{display:"flex",flexWrap:"wrap",gap:8}},be.map((b,i)=>
             h("div",{key:i,style:{background:t.ph,borderRadius:8,padding:"6px 11px"}},
               h("div",{style:{fontSize:13,fontWeight:700,color:t.tx}},b.time),
-              h("div",{style:{fontSize:11,color:t.sb}},b.name))))),
+              h("div",{style:{fontSize:11,color:t.sb}},b.name)))))})(),
         full&&(full.gear||full.device)&&h("div",{style:{fontSize:11,color:t.mt,textAlign:"center"}},[full.gear,full.device].filter(Boolean).join(" · "))
       )));
 }
@@ -276,10 +299,10 @@ function Calendario({cal,t,acts,onPick}){
     sel&&h("div",{style:{background:t.ph,borderRadius:10,padding:"10px 12px"}},
       h("div",{style:{fontSize:11,fontWeight:700,color:t.tx,marginBottom:6}},
         new Date(sel.date+"T12:00:00").toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"})+
-        " · "+sel.km+" km · "+sel.minutes+" min"+(sel.effort?" · RE "+sel.effort:"")),
+        " · "+nf(sel.km)+" km · "+sel.minutes+" min"+(sel.effort?" · RE "+sel.effort:"")),
       dayActs.length>0?dayActs.map((a,i)=>h("div",{key:i,onClick:()=>onPick&&onPick(a),style:{display:"flex",justifyContent:"space-between",padding:"5px 0",cursor:"pointer",borderTop:i?"1px solid "+t.bd:"none"}},
         h("span",{style:{fontSize:12,color:t.tx,display:"flex",alignItems:"center",gap:6}},h(Dot,{c:SC[a.sport]||t.mt}),a.name),
-        h("span",{style:{fontSize:11,color:t.sb}},a.distance+" km · "+a.time)))
+        h("span",{style:{fontSize:11,color:t.sb}},(a.distance?nf(a.distance)+" km · ":"")+a.time)))
       :h("div",{style:{fontSize:11,color:t.sb}},sel.names.join(" · "))));
 }
 
@@ -295,57 +318,59 @@ function Graficas({an,t}){
   const wd=an.weekday||[];
   const maxWd=Math.max(1,...wd.map(r=>r.count));
   const sum=an.summary||{};
-  // La semana en curso está a medias: para el "vs media 4s" se compara el
-  // ritmo proyectado a 7 días contra la media de semanas COMPLETAS. Antes se
-  // comparaban 5 días contra 7 y siempre salía un desplome falso.
-  const projKm=sum.this_week_projected_km??sum.this_week_km??0;
-  const delta=sum.avg_week_km_4w?Math.round((projKm-sum.avg_week_km_4w)/sum.avg_week_km_4w*100):0;
+  // Comparativa justa: km de CARRERA hasta hoy contra lo que llevabas en las
+  // 4 semanas anteriores al mismo día de la semana. Ni proyecciones (un jueves
+  // sin la tirada del domingo siempre salía «abajo») ni rojo de alarma.
+  const runNow=sum.this_week_run_km??0,runRef=sum.avg_run_km_same_point_4w??0;
+  const diff=Math.round((runNow-runRef)*10)/10;
   const parcial=!!sum.this_week_partial;
+  const dl=["lun","mar","mié","jue","vie","sáb","dom"][Math.max(0,(sum.this_week_days_elapsed||7)-1)];
+  const A_ = ax(t);
 
   return h(React.Fragment,null,
-    // Resumen de la semana
-    h("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:"12px 4px",marginBottom:14}},
-      [{v:sum.this_week_km||0,u:parcial?"km (lun→hoy)":"km esta sem."},
-       {v:fmtH(sum.this_week_hours||0),u:"tiempo"},
-       {v:sum.this_week_sessions||0,u:"sesiones"},
-       {v:(delta>0?"+":"")+delta+"%",u:parcial?"ritmo vs media 4s":"vs media 4s",c:delta>=0?t.bG.f:t.bR.f}].map((s,i)=>
+    // Resumen de la semana: carrera y bici por separado
+    h("div",{style:{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:"12px 4px",marginBottom:6}},
+      [{v:nf(runNow),u:"km corriendo",c:A.run},
+       {v:nf(sum.this_week_ride_km||0),u:"km en bici",c:A.ride},
+       {v:fmtH(sum.this_week_hours||0),u:sum.this_week_sessions+" "+(sum.this_week_sessions===1?"sesión":"sesiones")},
+       {v:(diff>0?"+":diff<0?"−":"±")+nf(Math.abs(diff))+" km",u:"vs. "+dl+" previos"}].map((s,i)=>
         h("div",{key:i,style:{textAlign:"center",borderLeft:i?"1px solid "+t.ln:"none",padding:"0 4px"}},
-          h("div",{style:{fontSize:17,fontWeight:600,color:s.c||t.tx}},s.v),
+          h("div",{style:{fontSize:17,fontWeight:600,color:t.tx,display:"flex",alignItems:"center",justifyContent:"center",gap:5}},s.c&&h(Dot,{c:s.c,s:7}),s.v),
           h("div",{style:{fontSize:11,color:t.sb,marginTop:2}},s.u)))),
-    // Volumen semanal
-    h(Card,{title:"Volumen por semana",accent:A.steps,t,style:{marginBottom:14}},
+    h("div",{style:{fontSize:11,color:t.sb,margin:"0 4px 14px",lineHeight:1.45}},
+      "Semana lun→"+dl+". A estas alturas, en las 4 semanas anteriores llevabas "+nf(runRef)+" km corriendo de media"+
+      (sum.avg_run_week_km_4w?" (y acabaste la semana con "+nf(sum.avg_run_week_km_4w)+")":"")+"."),
+    // Volumen semanal: barras apiladas por deporte y la carga en su propio eje
+    h(Card,{title:"Volumen por semana",accent:A.run,t,style:{marginBottom:14}},
       h("div",{role:"group",style:{display:"flex",alignSelf:"flex-start",background:t.ph,borderRadius:8,padding:2}},[8,12,16].map(n=>h("button",{key:n,onClick:()=>setRange(n),style:{padding:"6px 12px",borderRadius:6,fontSize:12,fontWeight:range===n?600:500,border:"none",cursor:"pointer",background:range===n?t.cd:"transparent",color:range===n?t.tx:t.sb,boxShadow:range===n?"0 1px 2px rgba(0,0,0,0.08)":"none"}},n+" sem"))),
-      h(ResponsiveContainer,{width:"100%",height:150},
-        h(ComposedChart,{data:weeks,margin:{top:5,right:4,left:0,bottom:0}},
-          h(XAxis,{dataKey:"name",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.mt},interval:range>8?1:0}),
-          h(YAxis,{yAxisId:"km",tick:{fontSize:10,fill:t.mt},axisLine:false,tickLine:false,width:30}),
-          h(YAxis,{yAxisId:"load",orientation:"right",hide:true}),
-          h(Tooltip,{contentStyle:t.tip,formatter:(v,n)=>[n==="km"?v+" km":n==="effort"?"carga "+v:v,""],
+      h(ResponsiveContainer,{width:"100%",height:170},
+        h(ComposedChart,{data:weeks,margin:{top:8,right:0,left:0,bottom:0}},
+          h(XAxis,{dataKey:"name",...A_,interval:range>8?1:0,padding:{left:4,right:4}}),
+          h(YAxis,{yAxisId:"km",...A_,width:30}),
+          h(YAxis,{yAxisId:"load",orientation:"right",...A_,width:30}),
+          h(Tooltip,{contentStyle:t.tip,formatter:(v,n)=>[n==="effort"?v:nf(v)+" km",{run_km:"correr",ride_km:"bici",other_km:"otros",effort:"carga (RE)"}[n]||n],
             labelFormatter:l=>{const w=weeks.find(x=>x.name===l);return "Semana del "+l+(w&&w.partial?" · en curso ("+w.days_elapsed+"/7 días)":"")}}),
-          h(Bar,{yAxisId:"km",dataKey:"km",radius:[4,4,0,0],fill:A.steps,fillOpacity:0.8,barSize:range>12?10:18}),
+          h(Bar,{yAxisId:"km",dataKey:"run_km",stackId:"v",fill:A.run,fillOpacity:0.85,barSize:range>12?10:18}),
+          h(Bar,{yAxisId:"km",dataKey:"ride_km",stackId:"v",fill:A.ride,fillOpacity:0.55,radius:[4,4,0,0],barSize:range>12?10:18}),
           h(Line,{yAxisId:"load",type:"monotone",dataKey:"effort",stroke:A.fat,strokeWidth:2,dot:false}))),
-      h("div",{style:{display:"flex",gap:14,justifyContent:"center"}},
-        [{l:"km",c:A.steps},{l:"carga (RE)",c:A.fat}].map((s,i)=>
-          h("div",{key:i,style:{display:"flex",alignItems:"center",gap:4}},
-            h("div",{style:{width:7,height:7,borderRadius:"50%",background:s.c}}),
-            h("span",{style:{fontSize:11,color:t.mt}},s.l)))),
-      parcial&&h("div",{style:{fontSize:11,color:t.mt,textAlign:"center",marginTop:4}},
+      h(Leyenda,{t,items:[{l:"km corriendo",c:A.run,bar:1},{l:"km en bici",c:A.ride,bar:1},{l:"km (eje izq.)",c:"transparent"},{l:"carga, Relative Effort (eje dcho.)",c:A.fat}]}),
+      parcial&&h("div",{style:{fontSize:11,color:t.sb,textAlign:"center",marginTop:4}},
         "Semanas naturales lun→dom. La última va por "+(sum.this_week_days_elapsed||0)+"/7 días, "+
-        "por eso su barra es más baja. La «carga aguda» del informe usa otra ventana: los últimos 7 días desde hoy.")),
+        "por eso su barra es más baja. La «carga aguda» de Forma usa otra ventana: los últimos 7 días desde hoy.")),
     // Desnivel mensual
     h(Card,{title:"Desnivel acumulado por mes",accent:A.hike,t,style:{marginBottom:14}},
       h(ResponsiveContainer,{width:"100%",height:110},
         h(BarChart,{data:(an.monthly||[]).map(m=>({...m,name:m.label})),margin:{top:5,right:4,left:0,bottom:0}},
-          h(XAxis,{dataKey:"name",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.mt}}),
-          h(YAxis,{tick:{fontSize:10,fill:t.mt},axisLine:false,tickLine:false,width:34}),
-          h(Tooltip,{contentStyle:t.tip,formatter:v=>[v+" m D+",""]}),
+          h(XAxis,{dataKey:"name",...ax(t),interval:0}),
+          h(YAxis,{...ax(t),width:38,tickFormatter:v=>v.toLocaleString("es-ES")}),
+          h(Tooltip,{contentStyle:t.tip,formatter:v=>[v.toLocaleString("es-ES")+" m D+",""]}),
           h(Bar,{dataKey:"elev",radius:[4,4,0,0],fill:A.hike,fillOpacity:0.7,barSize:16})))),
     // Reparto por deporte
     sports.length>0&&h(Card,{title:"Reparto por deporte — 90 días",accent:A.run,t,style:{marginBottom:14}},
       sports.map((s,i)=>h("div",{key:i,style:{marginBottom:8}},
         h("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:3}},
           h("span",{style:{fontSize:12,fontWeight:600,color:t.tx,display:"flex",alignItems:"center",gap:6}},h(Dot,{c:SC[s.sport]||t.mt}),s.label),
-          h("span",{style:{fontSize:11,color:t.sb}},s.count+" ses · "+s.km+" km · "+fmtH(s.hours)+" · "+s.elev+" m D+")),
+          h("span",{style:{fontSize:11,color:t.sb}},s.count+" ses · "+nf(s.km)+" km · "+fmtH(s.hours)+" · "+s.elev.toLocaleString("es-ES")+" m D+")),
         h("div",{style:{height:9,background:t.ph,borderRadius:5,overflow:"hidden"}},
           h("div",{style:{width:Math.round(s.hours/totalH*100)+"%",height:"100%",background:SC[s.sport]||t.sb,borderRadius:5}}))))),
     // Días de la semana
@@ -359,27 +384,45 @@ function Graficas({an,t}){
         (an.time_of_day||[]).map((s,i)=>h("div",{key:i,style:{textAlign:"center"}},
           h("div",{style:{fontSize:15,fontWeight:600,color:t.tx}},s.count),
           h("div",{style:{fontSize:11,color:t.mt}},s.slot))))),
-    // Tendencia de ritmo
-    runs.length>2&&h(Card,{title:"Ritmo en carrera — últimas sesiones",accent:A.run,t,style:{marginBottom:14}},
-      h(ResponsiveContainer,{width:"100%",height:130},
-        h(ComposedChart,{data:runs.map(r=>({...r,name:r.label})),margin:{top:5,right:4,left:0,bottom:0}},
-          h(XAxis,{dataKey:"name",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.mt},interval:Math.max(0,Math.floor(runs.length/6))}),
-          h(YAxis,{yAxisId:"p",reversed:true,domain:["auto","auto"],tick:{fontSize:10,fill:t.mt},axisLine:false,tickLine:false,width:38,tickFormatter:fmtPace}),
-          h(YAxis,{yAxisId:"h",orientation:"right",hide:true,domain:[100,200]}),
-          h(Tooltip,{contentStyle:t.tip,formatter:(v,n)=>n==="pace_sec"?[fmtPace(v)+"/km","ritmo"]:n==="hr"?[v+" bpm","FC"]:[v,n]}),
+    // Tendencia de ritmo: ritmo y FC cada una en su eje, con cifras
+    runs.length>2&&h(Card,{title:"Ritmo y FC en carrera — últimas "+runs.length+" salidas",accent:A.run,t,style:{marginBottom:14}},
+      h(ResponsiveContainer,{width:"100%",height:150},
+        h(ComposedChart,{data:runs.map(r=>({...r,name:r.label})),margin:{top:5,right:0,left:0,bottom:0}},
+          h(XAxis,{dataKey:"name",...ax(t),interval:"preserveStartEnd",minTickGap:24}),
+          h(YAxis,{yAxisId:"p",reversed:true,domain:["auto","auto"],...ax(t),width:38,tickFormatter:fmtPace}),
+          h(YAxis,{yAxisId:"h",orientation:"right",domain:["dataMin-5","dataMax+5"],...ax(t),width:30,tickFormatter:v=>Math.round(v)}),
+          h(Tooltip,{contentStyle:t.tip,labelFormatter:(l,p)=>{const r=p&&p[0]&&p[0].payload;return r?l+" · "+r.name+" · "+nf(r.km)+" km":l},formatter:(v,n)=>n==="pace_sec"?[fmtPace(v)+"/km","ritmo"]:n==="hr"?[v+" ppm","FC media"]:[v,n]}),
           h(Line,{yAxisId:"p",type:"monotone",dataKey:"pace_sec",stroke:A.run,strokeWidth:2.5,dot:{r:2.5,fill:A.run}}),
-          h(Line,{yAxisId:"h",type:"monotone",dataKey:"hr",stroke:A.hr,strokeWidth:1.5,dot:false,strokeDasharray:"3 3"}))),
-      h("div",{style:{fontSize:11,color:t.mt,textAlign:"center"}},"Línea sólida: ritmo (más arriba = más rápido) · discontinua: FC media")),
+          h(Line,{yAxisId:"h",type:"monotone",dataKey:"hr",stroke:A.fit,strokeWidth:1.5,dot:false,strokeDasharray:"3 3"}))),
+      h(Leyenda,{t,items:[{l:"ritmo /km (eje izq., arriba = más rápido)",c:A.run},{l:"FC media ppm (eje dcho.)",c:A.fit,dash:1}]})),
+    // Eficiencia: lo que sí compara salidas de ritmos distintos
+    runs.filter(r=>r.eff).length>2&&(()=>{
+      const rs=runs.filter(r=>r.eff).map(r=>({...r,name:r.label}));
+      const half=Math.floor(rs.length/2),m1=rs.slice(0,half).reduce((s,r)=>s+r.eff,0)/Math.max(1,half),m2=rs.slice(half).reduce((s,r)=>s+r.eff,0)/Math.max(1,rs.length-half);
+      const pct=m1?Math.round((m2-m1)/m1*1000)/10:0;
+      return h(Card,{title:"Eficiencia aeróbica",accent:A.bat,t,style:{marginBottom:14}},
+        h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.45,marginTop:-4}},
+          "Metros recorridos por cada latido (velocidad ÷ FC). Si sube, corres más rápido con el mismo pulso: es la mejor señal de que la base aeróbica mejora. ",
+          h("strong",{style:{color:t.tx}},(pct>0?"+":"")+nf(pct)+" %")," en la segunda mitad del periodo frente a la primera."),
+        h(ResponsiveContainer,{width:"100%",height:120},
+          h(LineChart,{data:rs,margin:{top:5,right:4,left:0,bottom:0}},
+            h(XAxis,{dataKey:"name",...ax(t),interval:"preserveStartEnd",minTickGap:24}),
+            h(YAxis,{domain:["auto","auto"],...ax(t),width:34,tickFormatter:v=>nf(v,2)}),
+            h(Tooltip,{contentStyle:t.tip,labelFormatter:(l,p)=>{const r=p&&p[0]&&p[0].payload;return r?l+" · "+r.pace+"/km a "+r.hr+" ppm":l},formatter:v=>[nf(v,2)+" m/latido","eficiencia"]}),
+            h(Line,{type:"monotone",dataKey:"eff",stroke:A.bat,strokeWidth:2.5,dot:{r:2.5,fill:A.bat}}))))})(),
     // Tendencia en bici
-    rides.length>2&&h(Card,{title:"Velocidad en bici — últimas salidas",accent:A.ride,t,style:{marginBottom:14}},
-      h(ResponsiveContainer,{width:"100%",height:120},
-        h(ComposedChart,{data:rides.map(r=>({...r,name:r.label})),margin:{top:5,right:4,left:0,bottom:0}},
-          h(XAxis,{dataKey:"name",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.mt},interval:Math.max(0,Math.floor(rides.length/6))}),
-          h(YAxis,{yAxisId:"v",tick:{fontSize:10,fill:t.mt},axisLine:false,tickLine:false,width:32,domain:["auto","auto"]}),
-          h(YAxis,{yAxisId:"d",orientation:"right",hide:true}),
-          h(Tooltip,{contentStyle:t.tip,formatter:(v,n)=>n==="speed"?[v+" km/h","velocidad"]:[v+" km","distancia"]}),
+    rides.length>2&&h(Card,{title:"Velocidad en bici — últimas "+rides.length+" salidas",accent:A.ride,t,style:{marginBottom:14}},
+      h(ResponsiveContainer,{width:"100%",height:140},
+        h(ComposedChart,{data:rides.map(r=>({...r,name:r.label})),margin:{top:5,right:0,left:0,bottom:0}},
+          // preserveStartEnd: la última etiqueta es la última salida (antes el
+          // salto de etiquetas hacía parecer que acababa semanas antes)
+          h(XAxis,{dataKey:"name",...ax(t),interval:"preserveStartEnd",minTickGap:24}),
+          h(YAxis,{yAxisId:"v",...ax(t),width:32,domain:["auto","auto"],tickFormatter:v=>nf(v)}),
+          h(YAxis,{yAxisId:"d",orientation:"right",...ax(t),width:30}),
+          h(Tooltip,{contentStyle:t.tip,formatter:(v,n)=>n==="speed"?[nf(v)+" km/h","velocidad"]:[nf(v)+" km","distancia"]}),
           h(Bar,{yAxisId:"d",dataKey:"km",fill:A.ride,fillOpacity:0.18,radius:[3,3,0,0]}),
-          h(Line,{yAxisId:"v",type:"monotone",dataKey:"speed",stroke:A.ride,strokeWidth:2.5,dot:{r:2.5,fill:A.ride}})))),
+          h(Line,{yAxisId:"v",type:"monotone",dataKey:"speed",stroke:A.ride,strokeWidth:2.5,dot:{r:2.5,fill:A.ride}}))),
+      h(Leyenda,{t,items:[{l:"km/h (eje izq.)",c:A.ride},{l:"km de la salida (eje dcho.)",c:A.ride+"55",bar:1}]})),
     // Récords
     (an.records||[]).length>0&&h(Card,{title:"Tus mejores marcas",accent:A.vo2,t,style:{marginBottom:14}},
       (an.records||[]).map((r,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:10,padding:"7px 0",borderBottom:i<an.records.length-1?"1px solid "+t.ln:"none"}},
@@ -391,6 +434,53 @@ function Graficas({an,t}){
           h("div",{style:{fontSize:14,fontWeight:700,color:t.tx}},r.value),
           h("div",{style:{fontSize:11,color:t.mt}},r.date)))))
   );
+}
+
+
+// ─── Historial de actividades: buscador, filtros y separadores por mes ───
+const SPORT_L={Run:"Correr",Ride:"Bici",Hike:"Caminar",Other:"Otros"};
+const MESES_H=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+function Historial({acts,t,flt,setFlt,onPick}){
+  const[q,setQ]=useState("");const[n,setN]=useState(40);
+  const norm=(x)=>(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const nq=norm(q);
+  const sports=["Todas",...["Run","Ride","Hike","Other"].filter(k=>acts.some(a=>a.sport===k))];
+  const shown=acts.filter(a=>(flt==="Todas"||a.sport===flt)&&(!nq||norm(a.name+" "+(a.sport_type||"")+" "+(a.date||"")).includes(nq)));
+  const rows=[];let lastM="";
+  shown.slice(0,n).forEach((a,i)=>{const m=(a.date||"").slice(0,7);
+    if(m!==lastM){lastM=m;const[y,mm]=m.split("-");const enM=shown.filter(x=>(x.date||"").startsWith(m));
+      const kmD=(sp)=>Math.round(enM.filter(x=>x.sport===sp).reduce((s,x)=>s+(x.distance||0),0)*10)/10;
+      const km=[kmD("Run")?nf(kmD("Run"))+" km corriendo":null,kmD("Ride")?nf(kmD("Ride"))+" km bici":null].filter(Boolean).join(" · ");
+      rows.push(h("div",{key:"m"+m,style:{display:"flex",justifyContent:"space-between",alignItems:"baseline",margin:"14px 2px 8px"}},
+        h("span",{style:{fontSize:13,fontWeight:600,color:t.tx,textTransform:"capitalize"}},MESES_H[+mm-1]+" "+y),
+        h("span",{style:{fontSize:12,color:t.sb}},enM.length+(enM.length===1?" actividad":" actividades")+(km?" · "+km:""))))}
+    const re=a.effort||0;
+    const cells=[a.distance?{l:"Distancia",v:nf(a.distance)+" km"}:null,{l:"Tiempo",v:a.time},
+      a.pace?{l:"Ritmo",v:a.pace+"/km"}:a.avg_speed?{l:"Vel.",v:nf(parseFloat(a.avg_speed))+" km/h"}:null,
+      a.avg_hr?{l:"FC media",v:Math.round(a.avg_hr)+" ppm"}:null,
+      a.elevation?{l:"Desnivel",v:"↑"+a.elevation+" m"}:null].filter(Boolean);
+    rows.push(h("div",{key:a.id||i,onClick:()=>onPick(a),style:{background:t.cd,borderRadius:12,padding:"12px 14px",marginBottom:8,border:"1px solid "+t.bd,borderLeft:"3px solid "+(SC[a.sport]||t.mt),cursor:"pointer"}},
+      h("div",{style:{display:"flex",alignItems:"center",gap:12,marginBottom:10}},
+        h(SportIcon,{sport:a.sport}),
+        h("div",{style:{flex:1,minWidth:0}},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},a.name),
+          h("div",{style:{fontSize:12,color:t.sb,marginTop:1}},(a.date?new Date(a.date+"T12:00:00").toLocaleDateString("es",{weekday:"short",day:"numeric",month:"short",year:"numeric"}):"")+(a.sport==="Other"&&a.sport_type?" · "+a.sport_type:""))),
+        h("div",{style:{display:"flex",alignItems:"center",gap:6,flex:"0 0 auto"}},
+          // La carga se lee en número; el color solo acompaña
+          re>0&&h("div",{title:"Relative Effort de Strava",style:{padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,background:t.ph,color:t.tx,display:"flex",alignItems:"center",gap:5}},
+            h(Dot,{c:re>100?A.hr:re>50?A.stress:A.bat,s:6}),"carga "+re),
+          h("span",{style:{fontSize:18,color:t.mt}},"›"))),
+      h("div",{style:{display:"flex",gap:16,flexWrap:"wrap"}},cells.map((c,j)=>h("div",{key:j},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},c.v),h("div",{style:{fontSize:11,color:t.sb}},c.l))))))});
+  return h(React.Fragment,null,
+    h("div",{style:{fontSize:13,fontWeight:600,color:t.tx,margin:"6px 2px 10px"}},"Historial"),
+    h("label",{style:{display:"flex",alignItems:"center",gap:8,height:44,background:t.cd,border:"1px solid "+t.bd,borderRadius:10,padding:"0 12px",color:t.sb,marginBottom:8}},
+      h(Ic,{n:"search",s:16}),h("input",{value:q,onChange:e=>{setQ(e.target.value);setN(40)},placeholder:"Buscar por nombre, deporte o fecha (2026-11)","aria-label":"Buscar actividades",style:{flex:1,border:"none",outline:"none",fontSize:14,background:"transparent",color:t.tx,minWidth:0}}),
+      q&&h("button",{onClick:()=>setQ(""),"aria-label":"Borrar búsqueda",style:{border:"none",background:"transparent",color:t.sb,cursor:"pointer",padding:4}},h(Ic,{n:"close",s:14}))),
+    h("div",{style:{display:"flex",gap:6,marginBottom:4,flexWrap:"wrap"}},
+      sports.map(f=>{const on=flt===f,c=SC[f];return h("button",{key:f,onClick:()=>{setFlt(f);setN(40)},"aria-pressed":on,style:{height:36,padding:"0 14px",borderRadius:18,fontSize:12,fontWeight:600,cursor:"pointer",display:"flex",alignItems:"center",gap:6,
+        border:"1px solid "+(on?(c||t.tx):t.bd),background:on?(c||t.tx):t.cd,color:on?(c?"#fff":t.bg):t.sb}},
+        f!=="Todas"&&h(Ic,{n:SI[f]||"gym",s:15,c:on?(c?"#fff":t.bg):(c||t.sb)}),f==="Todas"?"Todas":SPORT_L[f]+" ("+acts.filter(a=>a.sport===f).length+")")})),
+    rows.length?rows:h("div",{style:{fontSize:13,color:t.sb,background:t.cd,border:"1px dashed "+t.bd,borderRadius:12,padding:20,textAlign:"center",marginTop:10}},"Ninguna actividad con ese filtro"),
+    shown.length>n&&h("button",{onClick:()=>setN(n+40),style:{width:"100%",height:44,border:"none",borderRadius:10,background:t.ph,color:t.ac,fontSize:13,fontWeight:600,cursor:"pointer",marginTop:4}},"Ver más ("+(shown.length-n)+" más)"));
 }
 
 // ─── Próximos entrenos de Garmin Coach ───
@@ -433,7 +523,23 @@ function Steps({steps,t}){
             st.target&&h("div",{style:{fontSize:11,color:t.sb}},"Objetivo: "+st.target),
             st.note&&h("div",{style:{fontSize:11,color:t.mt,marginTop:1}},st.note)))));
 }
-function Plan({t,workouts,syncedAt,onAsk,focus}){
+// ¿Choca el entreno con una carrera apuntada (mismo día o la víspera)?
+function choque(w,races){
+  if(!w||w.done||!races)return null;
+  const nrm=(x)=>(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  for(const r of races){
+    if(!r.signed||!r.date)continue;
+    const dd=Math.round((pDate(r.date)-pDate(w.date))/864e5);
+    if(dd!==0&&dd!==1)continue;
+    // El propio entreno ES la carrera (Garmin la mete en el calendario)
+    const tw=nrm(w.title),tr=nrm(r.name);
+    if(dd===0&&(tw.includes(tr)||tr.includes(tw)||/race|carrera|competi/.test(tw)))continue;
+    return dd===0?"El mismo día tienes «"+r.name+"». ¿Lo quitas o lo dejas como calentamiento?"
+      :"Al día siguiente corres «"+r.name+"». Mejor descanso o rodaje muy suave"+(w.duration_sec?" de 20–30 min":"")+".";
+  }
+  return null;
+}
+function Plan({t,workouts,syncedAt,onAsk,focus,races}){
   const[ws,setWs]=useState(workouts||[]);
   const[at,setAt]=useState(syncedAt);
   const[open,setOpen]=useState(null);
@@ -473,6 +579,7 @@ function Plan({t,workouts,syncedAt,onAsk,focus}){
 
           w.coach&&h("span",{title:"Garmin Coach",style:{flex:"0 0 auto",padding:"2px 6px",borderRadius:6,fontSize:11,fontWeight:600,background:t.ph,color:t.sb}},"Coach"),
           h("span",{style:{fontSize:16,color:t.mt,transform:abierto?"rotate(90deg)":"none",transition:"transform 0.2s"}},"›")),
+        choque(w,races)&&h("div",{style:{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,lineHeight:1.45,background:t.bY.b,color:t.bY.f,borderRadius:8,padding:"7px 10px",margin:"-4px 0 10px"}},h(Ic,{n:"alert",s:15}),choque(w,races)),
         abierto&&h("div",{style:{padding:"0 0 12px 44px",display:"flex",flexDirection:"column",gap:8}},
           w.description&&h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.5}},w.description),
           !w.done&&h(Tiempo,{t,date:w.date,horasEntreno:horasDe(w)}),
@@ -697,13 +804,13 @@ function Hoy({t,rd,sl,hrv,workouts,onPlan}){
   return h("div",{style:{background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:16,marginBottom:16,display:"flex",flexDirection:"column",gap:14}},
     h("div",{style:{display:"flex",alignItems:"flex-end",gap:12}},
       h("div",null,
-        h("div",{style:{fontSize:12,color:t.sb}},"Readiness"),
+        h("div",{style:{fontSize:12,color:t.sb}},"Readiness · cálculo propio"),
         h("div",{style:{fontSize:44,fontWeight:600,letterSpacing:"-0.02em",color:score?col:t.mt,lineHeight:1}},score||"—")),
       rd.status&&h("span",{style:{marginBottom:6,fontSize:12,fontWeight:600,color:col,background:col+"1f",borderRadius:6,padding:"3px 8px"}},rd.status)),
     h("div",{style:{height:6,background:t.ln,borderRadius:3,overflow:"hidden"}},h("div",{style:{width:Math.min(100,score)+"%",height:"100%",background:col,borderRadius:3,transition:"width .6s"}})),
     h("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10}},
       dato("Sueño",sl.total_formatted||"—",sl.score?sl.score+" pts":null,A.sleep),
-      dato("HRV",hrv.last_night_avg?hrv.last_night_avg+" ms":"—",hrv.status&&hrv.status!=="UNKNOWN"?hrv.status.toLowerCase():null,A.fit)),
+      dato("HRV",med(hrv.last_night_avg)?hrv.last_night_avg+" ms":"—",hrvSt(hrv.status),A.fit)),
     h("div",{onClick:w?()=>onPlan(w):undefined,style:{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,
         background:w?wcol+"14":t.ph,borderLeft:"3px solid "+(w?wcol:t.mt),cursor:w?"pointer":"default"}},
       h("div",{style:{flex:1,minWidth:0}},
@@ -731,8 +838,69 @@ function Hoy({t,rd,sl,hrv,workouts,onPlan}){
     aviso&&h("div",{style:{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,lineHeight:1.45,background:t.bY.b,color:t.bY.f,borderRadius:10,padding:"9px 11px"}},h(Ic,{n:"alert",s:16}),aviso));
 }
 
+
+// ─── Objetivo: Maratón de Zaragoza ───
+// Fecha según los calendarios (marathons.com, Finishers): domingo 18 de abril
+// de 2027. Si te apuntas en Carreras a una maratón, manda esa.
+const OBJETIVO={name:"Maratón de Zaragoza",date:"2027-04-18",km:42.195,weeks:24};
+// Fases de un plan de 24 semanas (aprox.): base, construcción, específico, afinamiento
+function fase(sem,tot){const f=sem/tot;return f<=1/3?"Base":f<=2/3?"Construcción":sem<=tot-3?"Específico":"Afinamiento"}
+function Objetivo({t,data,races,compact}){
+  const r=(races||[]).find(x=>x.signed&&(x.km||[]).some(k=>k>40)&&daysTo(x.date)>=0);
+  const g=r?{name:r.name,date:r.date,km:42.195,weeks:OBJETIVO.weeks}:OBJETIVO;
+  const n=daysTo(g.date);if(n<0)return null;
+  const semRest=Math.ceil(n/7),sem=Math.max(1,Math.min(g.weeks,g.weeks-semRest+1)),fa=fase(sem,g.weeks);
+  const an=data.analytics||{},sum=an.summary||{},wk=(an.weekly||[]).slice(-8);
+  // Plan de la semana (lun→dom) en Garmin: km de carrera programados
+  const mon=localISO(monday(new Date())),sun=localISO(addDays(monday(new Date()),6));
+  const plan=(data.scheduled_workouts||[]).filter(w=>w.date>=mon&&w.date<=sun&&/run/i.test(w.sport_key||w.sport||""));
+  const planKm=Math.round(plan.reduce((s,w)=>s+(w.distance_m||0),0)/100)/10;
+  const hechoKm=sum.this_week_run_km||0;
+  // Predicción y cómo ha ido cambiando: Riegel semana a semana con lo que había hasta entonces
+  const pm=(data.race_predictions||[]).find(p=>p.km>40);
+  const serie=predSerie(data.activities||[],8);
+  const ini=serie.find(x=>x.s),fin=serie[serie.length-1];
+  const dPred=ini&&fin&&fin.s?Math.round((fin.s-ini.s)/60):null;
+  const largaMax=Math.max(0,...wk.map(w=>w.long_run_km||0));
+  const box=(v,l,sub)=>h("div",{style:{minWidth:0}},h("div",{style:{fontSize:16,fontWeight:600,color:t.tx,lineHeight:1.2,whiteSpace:"nowrap"}},v),h("div",{style:{fontSize:11,color:t.sb}},l),sub&&h("div",{style:{fontSize:11,color:t.mt}},sub));
+  return h("div",{style:{background:t.cd,border:"1px solid "+t.bd,borderLeft:"4px solid "+A.run,borderRadius:12,padding:16,marginBottom:16,display:"flex",flexDirection:"column",gap:12}},
+    h("div",{style:{display:"flex",alignItems:"center",gap:8}},
+      h("span",{style:{width:28,height:28,borderRadius:8,background:A.run+"1f",color:A.run,display:"flex",alignItems:"center",justifyContent:"center"}},h(Ic,{n:"flag",s:16})),
+      h("div",{style:{flex:1,minWidth:0}},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},g.name),
+        h("div",{style:{fontSize:12,color:t.sb}},DSEM_L[pDate(g.date).getDay()]+" "+pDate(g.date).getDate()+" de "+MESES_L[pDate(g.date).getMonth()]+" de "+pDate(g.date).getFullYear())),
+      h("span",{style:{fontSize:12,fontWeight:600,color:t.tx,background:t.ph,borderRadius:6,padding:"3px 8px",whiteSpace:"nowrap"}},n+" días")),
+    h("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:10}},
+      box(sem+" / "+g.weeks,"semana del plan","fase: "+fa.toLowerCase()),
+      box(nf(hechoKm)+(planKm?" / "+nf(planKm):"")+" km",planKm?"hechos / plan sem.":"corriendo esta sem.",sum.avg_run_week_km_4w?"media 4 sem: "+nf(sum.avg_run_week_km_4w):null),
+      box(pm?pm.time:"—","predicción hoy",dPred!=null&&dPred!==0?(dPred<0?"−":"+")+Math.abs(dPred)+" min en 8 sem":null)),
+    !compact&&h(React.Fragment,null,
+      h("div",{style:{fontSize:12,fontWeight:600,color:t.tx,display:"flex",justifyContent:"space-between"}},h("span",null,"Tirada larga por semana"),h("span",{style:{fontWeight:500,color:t.sb}},"máx. "+nf(largaMax)+" km")),
+      h(ResponsiveContainer,{width:"100%",height:90},
+        h(BarChart,{data:wk.map(w=>({name:w.label,v:w.long_run_km||0,partial:w.partial})),margin:{top:4,right:0,left:0,bottom:0}},
+          h(XAxis,{dataKey:"name",...ax(t),interval:0}),h(YAxis,{...ax(t),width:24,domain:[0,(dm)=>Math.max(32,Math.ceil(dm))],ticks:[0,10,20,30]}),
+          h(Tooltip,{contentStyle:t.tip,formatter:v=>[nf(v)+" km","tirada más larga"]}),
+          h(ReferenceLine,{y:30,stroke:t.mt,strokeDasharray:"3 3"}),
+          h(Bar,{dataKey:"v",radius:[4,4,0,0],barSize:16},wk.map((w,i)=>h(Cell,{key:i,fill:A.run,fillOpacity:w.partial?0.4:0.85}))))),
+      h("div",{style:{fontSize:11,color:t.sb,lineHeight:1.45}},"Línea discontinua: 30 km, la tirada de referencia antes de una maratón. La barra clara es la semana en curso."+
+        (serie.filter(x=>x.s).length>1?" Predicción de maratón por semanas: "+serie.filter(x=>x.s).map(x=>fmtSec(x.s).replace(/:\d\d$/,"")).join(" → ")+".":""))));
+}
+// Predicción de maratón (Riegel 1,08) al final de cada una de las últimas
+// `n` semanas, con la mejor carrera de los 120 días anteriores a esa fecha.
+function predSerie(acts,n){
+  const out=[];const hoy=new Date();hoy.setHours(12,0,0,0);
+  for(let i=n-1;i>=0;i--){
+    const fin=addDays(hoy,-7*i),ini=addDays(fin,-120),fI=localISO(ini),fF=localISO(fin);
+    let best=null;
+    acts.forEach(a=>{if(a.sport!=="Run"||!a.distance||a.distance<3||a.distance>30||!a.moving_time_sec)return;
+      if(a.date<fI||a.date>fF)return;const eq=a.moving_time_sec*Math.pow(10/a.distance,1.06);
+      if(!best||eq<best.eq)best={eq,a}});
+    out.push({fecha:fF,s:best?best.a.moving_time_sec*Math.pow(42.195/best.a.distance,1.08):null});
+  }
+  return out;
+}
+
 // ─── Entrenador IA ───
-function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft}){
+function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo}){
   const[msgs,setMsgs]=useState(()=>{try{return JSON.parse(localStorage.getItem("coach_chat")||"[]")}catch(e){return[]}});
   const[input,setInput]=useState(ctx?("Analiza esta sesión: "+ctx.name):"");
   const[busy,setBusy]=useState(false);
@@ -810,7 +978,8 @@ function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft}){
       h("span",{style:{fontSize:12,color:t.sb}},"Hablando de: ",h("strong",{style:{color:t.tx}},ctx.name)),
       h("button",{onClick:onClearCtx,style:chip(t,{flex:"0 0 auto",border:"none",background:t.ph})},h(Ic,{n:"close",s:12}),"Quitar")),
     // Lo de cada día primero: los entrenos programados en Garmin
-    h(Plan,{t,workouts:plan,syncedAt:planAt,focus,onAsk:disabled?null:preguntarEntreno}),
+    objetivo,
+    h(Plan,{t,workouts:plan,syncedAt:planAt,focus,races,onAsk:disabled?null:preguntarEntreno}),
     // Copiar el informe y preguntar en la app de Claude que ya pagas
     h("div",{style:{background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:16,marginBottom:14}},
       h("div",{style:{fontSize:14,fontWeight:600,color:t.tx,marginBottom:4}},"Preguntar en la app de Claude"),
@@ -885,7 +1054,9 @@ function plazoTag(r,t){if(!r.deadline)return null;const n=daysTo(r.deadline);
   if(n<0)return{v:"Inscripción cerrada",c:t.mt};
   return{v:n<=3?"Inscripción cierra "+enDias(n):"Inscripción hasta "+fCorta(r.deadline),c:n<=3?t.bY.f:t.sb}}
 // Tu predicción de la tabla de Forma para la distancia de la carrera (si cuadra)
-function prediccion(r,preds){const km=(r.km||[])[0];if(!km)return null;
+function prediccion(r,preds,basis){const km=(r.km||[])[0];if(!km)return null;
+  // Con la carrera de referencia se predice cualquier distancia (Riegel)
+  if(basis&&basis.km&&basis.seconds&&km>=1)return fmtSec(basis.seconds*Math.pow(km/basis.km,km>30?1.08:1.06));
   const p=(preds||[]).find(x=>x.km&&Math.abs(x.km-km)/km<0.1);return p?p.time:null}
 // Lo que se manda al servidor al apuntarse: la carrera tal cual, sin las marcas de la vista
 const raceSnap=(r)=>{const{is_new,signed,...x}=r;return x};
@@ -918,8 +1089,8 @@ function RaceRow({r,t,onSign,onOpen}){
     h(SignBtn,{r,t,onSign}));
 }
 
-function RaceSheet({r,t,onClose,onSign,onAsk,preds,home}){
-  const d=pDate(r.date),n=daysTo(r.date),pred=prediccion(r,preds);
+function RaceSheet({r,t,onClose,onSign,onAsk,preds,basis,home}){
+  const d=pDate(r.date),n=daysTo(r.date),pred=prediccion(r,preds,basis);
   const cierra=r.deadline?daysTo(r.deadline):null;
   const filas=[
     r.dist&&{l:"Pruebas",v:r.dist},
@@ -1170,15 +1341,17 @@ function App(){
   const bbMax=d.body_battery_high||bbCurrent;
   // Today-only data
   const acts=data.activities||[];const rd=data.readiness||{};const fit=data.fitness?.current||{};
-  const races=data.race_predictions||[];const vo2=data.vo2max_estimated||0;
+  const races=data.race_predictions||[];const vo2=data.vo2max_estimated||0;const rb=data.race_basis;
+  // De dónde sale el VO₂: Garmin corriendo, o una estimación desde el FTP de bici
+  const vo2Src=!vo2?null:data.vo2max_source==="garmin_running"?"de Garmin":"estimado, FTP bici";
   const stW=data.steps_week||[];const hrvW=(data.hrv_week||[]).map(x=>({d:x.d,hrv:x.hrv,rhr:x.rhr}));
   const slW=data.sleep_week||[];const stressW=data.stress_week||[];const bbW=data.body_battery_week||[];
-  const filtered=flt==="Todas"?acts:acts.filter(a=>a.sport===flt);
   // Volumen de las últimas 3 semanas — no de todo el histórico cacheado
   const dCut=new Date();dCut.setDate(dCut.getDate()-21);
   const cut21=localISO(dCut);
   const acts21=acts.filter(a=>(a.date||"")>=cut21);
-  const vol21={km:acts21.reduce((s,a)=>s+(a.distance||0),0),elev:acts21.reduce((s,a)=>s+(a.elevation||0),0),n:acts21.length};
+  const sumKm=(xs)=>Math.round(xs.reduce((s,a)=>s+(a.distance||0),0)*10)/10;
+  const vol21={run:sumKm(acts21.filter(a=>a.sport==="Run")),ride:sumKm(acts21.filter(a=>a.sport==="Ride")),elev:acts21.reduce((s,a)=>s+(a.elevation||0),0),n:acts21.length};
   const an=data.analytics||{};
   const acwr=data.acwr||{};const gts=data.training_status||{};
   const asum=an.summary||{};
@@ -1212,8 +1385,11 @@ function App(){
           )
         ),
         // Selector de día
-        tab!=="coach"&&tab!=="carreras"&&h("div",{style:{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}},
+        // El día solo cambia lo que enseña Resumen: en las otras pestañas sobraba
+        tab==="resumen"&&h("div",{style:{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}},
+          h("button",{onClick:()=>loadDay(localISO(addDays(pDate(selDate||today),-1))),"aria-label":"Día anterior",style:chip(t,{width:36,padding:0,justifyContent:"center",fontSize:18})},"‹"),
           h("input",{type:"date","aria-label":"Día",value:selDate||today,max:today,onChange:e=>loadDay(e.target.value),style:{...t.inp,flex:"0 0 auto"}}),
+          !isToday&&h("button",{onClick:()=>loadDay(localISO(addDays(pDate(selDate),1))),"aria-label":"Día siguiente",style:chip(t,{width:36,padding:0,justifyContent:"center",fontSize:18})},"›"),
           !isToday&&h("button",{onClick:()=>{setSelDate("");setDayData(null)},style:chip(t,{color:t.ac,background:t.acS,border:"none"})},"← Hoy"),
           !isToday&&h("span",{style:{fontSize:13,fontWeight:600,color:t.tx,textTransform:"capitalize"}},dateLabel),
           loadingDay&&h("span",{style:{fontSize:12,color:t.sb}},h(Spin,null)," Cargando…")
@@ -1236,27 +1412,31 @@ function App(){
       tab==="resumen"&&h(React.Fragment,null,
         isToday&&h(RaceWeek,{t,data:raceCal,onOpen:r=>setSelRaceId(r.id),onTab:()=>{setTab("carreras");window.scrollTo(0,0)}}),
         isToday&&h(Hoy,{t,rd,sl,hrv,workouts:data.scheduled_workouts,onPlan:goPlan}),
+        isToday&&h(Objetivo,{t,data,races:raceCal&&raceCal.items}),
         // Indicadores: cada uno con su anillo de color
         h("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginBottom:16}},
-          [{l:"Body Battery",v:bbCurrent,m:100,c:A.bat,u:"%",s:"máx "+bbMax},
-           {l:"Sueño",v:sl.score||0,m:100,c:A.sleep,u:"pts",s:sl.total_formatted||null},
-           {l:"Readiness",v:rd.score||0,m:100,c:rdColor(rd.score||0),u:"/ 100",s:null},
-           {l:"VO₂ máx",v:vo2,m:60,c:A.vo2,u:"ml/kg",s:null}].map((m,i)=>
+          // Hoy, Readiness y Sueño ya están arriba: aquí no se repiten
+          (isToday?[{l:"Body Battery",v:med(bbCurrent),m:100,c:A.bat,u:"%",s:med(bbMax)?"máx "+bbMax:null},
+           {l:"VO₂ máx",v:vo2||null,m:70,c:A.vo2,u:"ml/kg",s:vo2Src}]
+          :[{l:"Body Battery",v:med(bbCurrent),m:100,c:A.bat,u:"%",s:med(bbMax)?"máx "+bbMax:null},
+           {l:"Sueño",v:med(sl.score),m:100,c:A.sleep,u:"pts",s:sl.total_formatted||null},
+           {l:"Readiness",v:rd.score,m:100,c:rdColor(rd.score||0),u:"/ 100",s:"cálculo propio"},
+           {l:"VO₂ máx",v:vo2||null,m:70,c:A.vo2,u:"ml/kg",s:vo2Src}]).map((m,i)=>
             h("div",{key:i,style:{background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:12,display:"flex",alignItems:"center",gap:12,minWidth:0}},
               h(Ring,{value:m.v,max:m.m,size:52,stroke:5,color:m.c}),
               h("div",{style:{minWidth:0}},
                 h("div",{style:{fontSize:12,color:t.sb}},m.l),
-                h("div",{style:{fontSize:22,fontWeight:600,color:t.tx,lineHeight:1.15}},m.v,h("span",{style:{fontSize:13,fontWeight:500,color:t.sb}}," "+m.u)),
+                h("div",{style:{fontSize:22,fontWeight:600,color:t.tx,lineHeight:1.15}},m.v!=null?m.v:"—",m.v!=null&&h("span",{style:{fontSize:13,fontWeight:500,color:t.sb}}," "+m.u)),
                 m.s&&h("div",{style:{fontSize:12,color:t.sb,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}},m.s))))),
         // El día en números: una lista en vez de once casillas con emoji
         (()=>{
-          const u=(v,x)=>v||v===0?v+(x?" "+x:""):"—";
-          const rows=[{l:"Pasos",v:(d.steps||0).toLocaleString(),c:A.steps},{l:"Calorías",v:u((d.calories_total||0).toLocaleString(),"kcal"),c:A.fat},
-            {l:"FC reposo",v:u(d.resting_hr,"bpm"),c:A.hr},{l:"Min. activos",v:u(d.active_minutes),c:A.bat},
-            {l:"Pisos",v:d.floors_climbed||0},{l:"Distancia",v:u(d.distance_km||0,"km")},
-            {l:"Estrés",v:u(d.avg_stress),c:A.stress},{l:"Respiración",v:u(resp.avg,"rpm")},
-            {l:"HRV",v:u(hrv.last_night_avg||hrv.weekly_avg,"ms"),s:hrv.status||"",c:A.fit},{l:"SpO₂",v:u(d.avg_spo2,"%")},
-            {l:"FC máx",v:u(d.max_hr,"bpm"),c:A.hr}];
+          // Sin medición = «—», nunca 0 (SpO₂ 0 % no existe)
+          const rows=[{l:"Pasos",v:med(d.steps)?d.steps.toLocaleString("es-ES"):"—",c:A.steps},{l:"Calorías",v:med(d.calories_total)?d.calories_total.toLocaleString("es-ES")+" kcal":"—",c:A.fat},
+            {l:"FC reposo",v:mu(d.resting_hr,"ppm"),c:A.hr},{l:"Min. activos",v:d.active_minutes!=null?String(d.active_minutes):"—",c:A.bat},
+            {l:"Pisos",v:d.floors_climbed!=null?String(d.floors_climbed):"—"},{l:"Distancia",v:mu(d.distance_km,"km")},
+            {l:"Estrés",v:mu(d.avg_stress),c:A.stress},{l:"Respiración",v:mu(d.avg_respiration||resp.avg,"rpm")},
+            !isToday&&{l:"HRV",v:mu(hrv.last_night_avg||hrv.weekly_avg,"ms"),s:hrvSt(hrv.status),c:A.fit},{l:"SpO₂",v:mu(d.avg_spo2,"%")},
+            {l:"FC máx",v:mu(d.max_hr,"ppm"),c:A.hr}].filter(Boolean);
           const lastRow=rows.length-(rows.length%2||2);
           return h(Card,{title:"El día en números",t,style:{marginBottom:16,paddingBottom:4,gap:2}},
             h("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",columnGap:20}},
@@ -1267,7 +1447,7 @@ function App(){
         })(),
         // Sleep
         h(Card,{title:"Sueño",accent:A.sleep,t,style:{marginBottom:14}},
-          h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"baseline"}},h("span",{style:{fontSize:24,fontWeight:700,color:t.tx}},sl.total_formatted||"—"),h("span",{style:{fontSize:11,color:t.sb}},(sl.start_time||"")+" → "+(sl.end_time||"")+" · Score "+(sl.score||"—"))),
+          h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"baseline"}},h("span",{style:{fontSize:24,fontWeight:700,color:t.tx}},sl.total_formatted||"—"),h("span",{style:{fontSize:11,color:t.sb}},(sl.start_time?sl.start_time+" → "+(sl.end_time||"")+" · ":"")+"Puntuación "+(med(sl.score)||"—"))),
           sl.deep_min>0&&h(React.Fragment,null,
             h("div",{style:{display:"flex",borderRadius:6,overflow:"hidden",height:12}},
               [{w:sl.awake_min,c:"#f97066"},{w:sl.rem_min,c:"#a78bfa"},{w:sl.light_min,c:"#60a5fa"},{w:sl.deep_min,c:"#1e3a5f"}].map((p,i)=>h("div",{key:i,style:{flex:p.w||1,background:p.c}}))),
@@ -1277,49 +1457,77 @@ function App(){
         ),
         // Sleep Week trend
         slW.length>0&&isToday&&h(Card,{title:"Sueño — Semana",accent:A.sleep,t,style:{marginBottom:14}},
-          h(ResponsiveContainer,{width:"100%",height:80},h(BarChart,{data:slW,barSize:26,margin:{top:0,right:0,left:-25,bottom:0}},h(XAxis,{dataKey:"d",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.sb}}),h(YAxis,{hide:true}),h(Tooltip,{contentStyle:t.tip,formatter:(v,n)=>[n==="hours"?v+"h":"Score "+v,""]}),h(Bar,{dataKey:"hours",radius:[4,4,0,0],fill:A.sleep,fillOpacity:0.6})))
+          h(ResponsiveContainer,{width:"100%",height:110},h(BarChart,{data:slW,barSize:22,margin:{top:4,right:0,left:0,bottom:0}},h(XAxis,{dataKey:"d",...ax(t),interval:0}),h(YAxis,{...ax(t),width:26,domain:[0,10],ticks:[0,4,8],tickFormatter:v=>v+"h"}),h(ReferenceLine,{y:8,stroke:t.mt,strokeDasharray:"3 3"}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[nf(v)+" h","sueño"]}),h(Bar,{dataKey:"hours",radius:[4,4,0,0],fill:A.sleep,fillOpacity:0.7}))),
+          (()=>{const hs=slW.map(x=>x.hours||0).filter(x=>x>0);if(!hs.length)return null;const deuda=Math.round(hs.reduce((s,x)=>s+(8-x),0)*10)/10;
+            return h("div",{style:{fontSize:12,color:t.sb}},"Media "+nf(Math.round(hs.reduce((a,b)=>a+b,0)/hs.length*10)/10)+" h · ",
+              deuda>0?h("span",null,"deuda frente a 8 h: ",h("strong",{style:{color:t.tx}},nf(deuda)+" h")," en "+hs.length+" noches"):"sin deuda de sueño esta semana",
+              " · línea discontinua = 8 h")})()
         ),
         // HR timeline
         hrH.length>0&&h(Card,{title:"Frecuencia Cardíaca",accent:A.hr,t,style:{marginBottom:14}},
           h("div",{style:{display:"flex",gap:16,marginBottom:4}},
-            [{l:"Reposo",v:d.resting_hr,c:A.bat},{l:"Mín",v:d.min_hr,c:A.steps},{l:"Máx",v:d.max_hr,c:A.hr}].map((s,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:4}},h("div",{style:{width:6,height:6,borderRadius:"50%",background:s.c}}),h("span",{style:{fontSize:11,color:t.sb}},s.l),h("span",{style:{fontSize:11,fontWeight:700,color:t.tx}},s.v||"—")))
+            [{l:"Reposo",v:d.resting_hr,c:A.bat},{l:"Mín",v:d.min_hr,c:A.steps},{l:"Máx",v:d.max_hr,c:A.hr}].map((s,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:4}},h("div",{style:{width:6,height:6,borderRadius:"50%",background:s.c}}),h("span",{style:{fontSize:11,color:t.sb}},s.l),h("span",{style:{fontSize:11,fontWeight:700,color:t.tx}},med(s.v)||"—")))
           ),
-          h(ResponsiveContainer,{width:"100%",height:80},h(AreaChart,{data:hrH,margin:{top:0,right:0,left:-25,bottom:0}},h(XAxis,{dataKey:"h",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.mt},interval:4}),h(YAxis,{hide:true,domain:[40,110]}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[v+" bpm",""]}),h(Area,{type:"monotone",dataKey:"hr",stroke:A.hr,strokeWidth:2,fill:A.hr,fillOpacity:0.1})))
+          h(ResponsiveContainer,{width:"100%",height:100},h(AreaChart,{data:hrH,margin:{top:4,right:0,left:0,bottom:0}},h(XAxis,{dataKey:"h",...ax(t),interval:"preserveStartEnd",minTickGap:20}),h(YAxis,{...ax(t),width:28,domain:["dataMin-5","dataMax+5"],tickFormatter:v=>Math.round(v)}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[v+" ppm","FC"]}),h(Area,{type:"monotone",dataKey:"hr",stroke:A.hr,strokeWidth:2,fill:A.hr,fillOpacity:0.1})))
         ),
         // Stress timeline
         stressH.length>0&&h(Card,{title:"Estrés",accent:A.stress,t,style:{marginBottom:14}},
           h("div",{style:{display:"flex",gap:16,marginBottom:4}},
             [{l:"Media",v:d.avg_stress},{l:"Máx",v:d.max_stress}].map((s,i)=>h("span",{key:i,style:{fontSize:11,color:t.sb}},s.l+": ",h("strong",{style:{color:t.tx}},s.v||"—")))
           ),
-          h(ResponsiveContainer,{width:"100%",height:70},h(AreaChart,{data:stressH,margin:{top:0,right:0,left:-25,bottom:0}},h(XAxis,{dataKey:"h",hide:true}),h(YAxis,{hide:true,domain:[0,100]}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[v,"estrés"]}),h(Area,{type:"monotone",dataKey:"s",stroke:A.stress,strokeWidth:2,fill:A.stress,fillOpacity:0.12})))
+          h(ResponsiveContainer,{width:"100%",height:90},h(AreaChart,{data:stressH,margin:{top:4,right:0,left:0,bottom:0}},h(XAxis,{dataKey:"h",...ax(t),interval:"preserveStartEnd",minTickGap:20}),h(YAxis,{...ax(t),width:26,domain:[0,100],ticks:[0,25,50,75,100]}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[v,"estrés"]}),h(Area,{type:"monotone",dataKey:"s",stroke:A.stress,strokeWidth:2,fill:A.stress,fillOpacity:0.12})))
         ),
         // Body Battery timeline
         bbD.length>0&&h(Card,{title:"Body Battery",accent:A.bat,t,style:{marginBottom:14}},
           h("div",{style:{display:"flex",gap:16,marginBottom:4}},
             h("span",{style:{fontSize:11,color:t.sb}},"Actual: ",h("strong",{style:{color:A.bat}},bbCurrent+"%")),
             h("span",{style:{fontSize:11,color:t.sb}},"Máx: ",h("strong",{style:{color:t.tx}},bbMax+"%")),
-            h("span",{style:{fontSize:11,color:t.sb}},"Mín: ",h("strong",{style:{color:t.tx}},(d.body_battery_low||0)+"%"))
+            h("span",{style:{fontSize:11,color:t.sb}},"Mín: ",h("strong",{style:{color:t.tx}},med(d.body_battery_low)!=null?d.body_battery_low+"%":"—"))
           ),
-          h(ResponsiveContainer,{width:"100%",height:70},h(AreaChart,{data:bbD,margin:{top:0,right:0,left:-25,bottom:0}},h(XAxis,{dataKey:"h",hide:true}),h(YAxis,{hide:true,domain:[0,100]}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[Math.round(v)+"%",""]}),h(Area,{type:"monotone",dataKey:"v",stroke:A.bat,strokeWidth:2,fill:A.bat,fillOpacity:0.15})))
+          h(ResponsiveContainer,{width:"100%",height:90},h(AreaChart,{data:bbD,margin:{top:4,right:0,left:0,bottom:0}},h(XAxis,{dataKey:"h",...ax(t),interval:"preserveStartEnd",minTickGap:20}),h(YAxis,{...ax(t),width:26,domain:[0,100],ticks:[0,50,100]}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[Math.round(v)+"%",""]}),h(Area,{type:"monotone",dataKey:"v",stroke:A.bat,strokeWidth:2,fill:A.bat,fillOpacity:0.15})))
         ),
-        // HRV + RHR week
-        hrvW.length>0&&isToday&&h(Card,{title:"HRV + FC Reposo — Semana",accent:A.fit,t,style:{marginBottom:14}},
-          h(ResponsiveContainer,{width:"100%",height:90},h(LineChart,{data:hrvW,margin:{top:5,right:5,left:-25,bottom:0}},h(XAxis,{dataKey:"d",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.sb}}),h(YAxis,{hide:true,domain:[30,90]}),h(Tooltip,{contentStyle:t.tip}),h(Line,{type:"monotone",dataKey:"hrv",stroke:A.fit,strokeWidth:2.5,dot:{fill:A.fit,r:3},name:"HRV ms"}),h(Line,{type:"monotone",dataKey:"rhr",stroke:A.hr,strokeWidth:1.5,strokeDasharray:"4 3",dot:{fill:A.hr,r:2},name:"FC rep"})))
+        // HRV y FC en reposo: cada una con su escala y contra TU normal
+        hrvW.length>0&&isToday&&h(Card,{title:"HRV y FC en reposo — 7 días",accent:A.fit,t,style:{marginBottom:14}},
+          (()=>{
+            const hv=hrvW.map(x=>({...x,hrv:med(x.hrv),rhr:med(x.rhr)}));
+            const bl=med(hrv.baseline_low),bh=med(hrv.baseline_high),rb0=med(rd.rhr_baseline);
+            const ultHrv=[...hv].reverse().find(x=>x.hrv),ultRhr=[...hv].reverse().find(x=>x.rhr);
+            const est=(v,lo,hi,inv)=>v==null||lo==null?null:v<lo?(inv?"por debajo de tu normal (bien)":"por debajo de tu normal"):v>hi?(inv?"por encima de tu normal":"por encima de tu normal"):"dentro de tu normal";
+            const mini=(key,col,dom,band,ref,u,lab)=>h(ResponsiveContainer,{width:"100%",height:90},
+              h(LineChart,{data:hv,margin:{top:6,right:14,left:0,bottom:0}},
+                h(XAxis,{dataKey:"d",...ax(t),interval:0}),
+                h(YAxis,{...ax(t),width:30,domain:dom,allowDecimals:false}),
+                band&&h(ReferenceArea,{y1:band[0],y2:band[1],fill:col,fillOpacity:0.1,stroke:"none"}),
+                ref&&h(ReferenceLine,{y:ref,stroke:col,strokeDasharray:"3 3",strokeOpacity:0.6}),
+                h(Tooltip,{contentStyle:t.tip,formatter:v=>[v+" "+u,lab]}),
+                h(Line,{type:"monotone",dataKey:key,stroke:col,strokeWidth:2.5,dot:{fill:col,r:3},connectNulls:true})));
+            return h(React.Fragment,null,
+              h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}},
+                h("span",{style:{fontSize:12,fontWeight:600,color:t.tx,display:"flex",alignItems:"center",gap:6}},h(Dot,{c:A.fit}),"HRV nocturna (ms)"),
+                h("span",{style:{fontSize:11,color:t.sb,textAlign:"right"}},bl&&bh?"tu normal "+bl+"–"+bh+" ms (banda)":"Garmin aún no da tu rango normal")),
+              mini("hrv",A.fit,bl&&bh?[(dm)=>Math.min(dm,bl)-5,(dm)=>Math.max(dm,bh)+5]:["dataMin-5","dataMax+5"],bl&&bh?[bl,bh]:null,null,"ms","HRV"),
+              ultHrv&&est(ultHrv.hrv,bl,bh)&&h("div",{style:{fontSize:12,color:t.sb,marginTop:-4}},"Última noche "+ultHrv.hrv+" ms: "+est(ultHrv.hrv,bl,bh)+(hrvSt(hrv.status)?" · Garmin: "+hrvSt(hrv.status):"")),
+              h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8,marginTop:8}},
+                h("span",{style:{fontSize:12,fontWeight:600,color:t.tx,display:"flex",alignItems:"center",gap:6}},h(Dot,{c:A.hr}),"FC en reposo (ppm)"),
+                h("span",{style:{fontSize:11,color:t.sb}},rb0?"tu media "+rb0+" ppm (discontinua)":"")),
+              mini("rhr",A.hr,["dataMin-3","dataMax+3"],rb0?[rb0-3,rb0+3]:null,rb0,"ppm","FC reposo"),
+              ultRhr&&rb0&&h("div",{style:{fontSize:12,color:t.sb,marginTop:-4}},"Hoy "+ultRhr.rhr+" ppm: "+(ultRhr.rhr-rb0>3?"elevada, "+(ultRhr.rhr-rb0)+" por encima de tu media":ultRhr.rhr-rb0< -3?"más baja de lo normal":"dentro de lo normal")+" (banda ±3 ppm)"))})()
         ),
         // Steps week
         stW.length>0&&isToday&&h(Card,{title:"Pasos — Semana",accent:A.steps,t,style:{marginBottom:14}},
-          h(ResponsiveContainer,{width:"100%",height:90},h(BarChart,{data:stW,barSize:26,margin:{top:0,right:0,left:-25,bottom:0}},h(XAxis,{dataKey:"day",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.sb}}),h(YAxis,{hide:true}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[v.toLocaleString(),"pasos"]}),h(Bar,{dataKey:"steps",radius:[4,4,0,0]},stW.map((e,i)=>h(Cell,{key:i,fill:e.steps>=10000?A.steps:t.bo})))))
+          h(ResponsiveContainer,{width:"100%",height:110},h(BarChart,{data:stW,barSize:22,margin:{top:4,right:0,left:0,bottom:0}},h(XAxis,{dataKey:"day",...ax(t),interval:0}),h(YAxis,{...ax(t),width:30,tickFormatter:v=>v>=1000?Math.round(v/1000)+"k":v}),h(ReferenceLine,{y:10000,stroke:t.mt,strokeDasharray:"3 3"}),h(Tooltip,{contentStyle:t.tip,formatter:v=>[v.toLocaleString("es-ES"),"pasos"]}),h(Bar,{dataKey:"steps",radius:[4,4,0,0]},stW.map((e,i)=>h(Cell,{key:i,fill:e.steps>=10000?A.steps:t.bo})))))
         ),
         // BB week
         bbW.length>0&&isToday&&h(Card,{title:"Body Battery — Semana",accent:A.bat,t,style:{marginBottom:14}},
-          h(ResponsiveContainer,{width:"100%",height:80},h(BarChart,{data:bbW,barSize:12,margin:{top:0,right:0,left:-25,bottom:0}},h(XAxis,{dataKey:"d",axisLine:false,tickLine:false,tick:{fontSize:10,fill:t.sb}}),h(YAxis,{hide:true,domain:[0,100]}),h(Tooltip,{contentStyle:t.tip}),h(Bar,{dataKey:"high",radius:[4,4,0,0],fill:A.bat,fillOpacity:0.7,name:"Máx"}),h(Bar,{dataKey:"low",radius:[4,4,0,0],fill:A.hr,fillOpacity:0.4,name:"Mín"})))
+          h(ResponsiveContainer,{width:"100%",height:100},h(BarChart,{data:bbW,barSize:12,margin:{top:4,right:0,left:0,bottom:0}},h(XAxis,{dataKey:"d",...ax(t),interval:0}),h(YAxis,{...ax(t),width:26,domain:[0,100],ticks:[0,50,100]}),h(Tooltip,{contentStyle:t.tip}),h(Bar,{dataKey:"high",radius:[4,4,0,0],fill:A.bat,fillOpacity:0.7,name:"Máx"}),h(Bar,{dataKey:"low",radius:[4,4,0,0],fill:A.hr,fillOpacity:0.4,name:"Mín"}))),
+          h(Leyenda,{t,items:[{l:"máximo del día",c:A.bat,bar:1},{l:"mínimo del día",c:A.hr+"77",bar:1}]})
         ),
         // Activities preview
         isToday&&h(Card,{title:"Últimas actividades",t},
           h("div",null,acts.slice(0,4).map((a,i)=>h("div",{key:i,onClick:()=>setSel(a),style:{display:"flex",alignItems:"center",gap:12,padding:"10px 0",cursor:"pointer",borderBottom:i<Math.min(acts.length,4)-1?"1px solid "+t.ln:"none"}},
             h(SportIcon,{sport:a.sport}),
             h("div",{style:{flex:1,minWidth:0}},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},a.name),h("div",{style:{fontSize:12,color:t.sb}},a.date_formatted||a.date)),
-            h("div",{style:{textAlign:"right",flex:"0 0 auto"}},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},a.distance+" km"),h("div",{style:{fontSize:12,color:t.sb}},a.pace?a.pace+" /km":a.time||"")),
+            h("div",{style:{textAlign:"right",flex:"0 0 auto"}},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},a.distance?nf(a.distance)+" km":a.time),h("div",{style:{fontSize:12,color:t.sb}},a.pace?a.pace+" /km":a.distance?a.time:"")),
             h("span",{style:{fontSize:18,color:t.mt}},"›")))),
           h("button",{onClick:()=>{setTab("actividades");window.scrollTo(0,0)},style:{width:"100%",height:40,border:"none",borderRadius:8,background:t.ph,color:t.ac,fontSize:13,fontWeight:600,cursor:"pointer"}},"Ver todas las actividades")
         )
@@ -1329,11 +1537,12 @@ function App(){
       tab==="rendimiento"&&h(React.Fragment,null,
         h(Card,{title:"Fitness · Fatiga · Forma",accent:A.fit,t,style:{marginBottom:14}},
           h("div",{style:{display:"flex",justifyContent:"space-around",marginBottom:8}},
-            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:22,fontWeight:700,color:A.fit}},fit.ctl||"—"),h("div",{style:{fontSize:11,color:t.sb}},"Fitness")),
-            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:22,fontWeight:700,color:A.fat}},fit.atl||"—"),h("div",{style:{fontSize:11,color:t.sb}},"Fatiga")),
-            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:22,fontWeight:700,color:(fit.tsb||0)>=0?A.bat:A.hr}},(fit.tsb>0?"+":"")+(fit.tsb||"—")),h("div",{style:{fontSize:11,color:t.sb}},"Forma"))
+            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:22,fontWeight:700,color:A.fit}},fit.ctl!=null?nf(fit.ctl):"—"),h("div",{style:{fontSize:11,color:t.sb}},"Fitness")),
+            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:22,fontWeight:700,color:A.fat}},fit.atl!=null?nf(fit.atl):"—"),h("div",{style:{fontSize:11,color:t.sb}},"Fatiga")),
+            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:22,fontWeight:700,color:(fit.tsb||0)>=0?A.bat:A.hr}},fit.tsb!=null?(fit.tsb>0?"+":"")+nf(fit.tsb):"—"),h("div",{style:{fontSize:11,color:t.sb}},"Forma"))
           ),
-          data.fitness?.timeline?.length>0&&h(ResponsiveContainer,{width:"100%",height:120},h(LineChart,{data:data.fitness.timeline,margin:{top:5,right:5,left:-25,bottom:0}},h(XAxis,{dataKey:"date",hide:true}),h(YAxis,{hide:true,domain:[-30,70]}),h(Tooltip,{contentStyle:t.tip}),h(Line,{type:"monotone",dataKey:"ctl",stroke:A.fit,strokeWidth:2,dot:false,name:"Fitness"}),h(Line,{type:"monotone",dataKey:"atl",stroke:A.fat,strokeWidth:2,dot:false,name:"Fatiga"}),h(Line,{type:"monotone",dataKey:"tsb",stroke:A.bat,strokeWidth:1.5,dot:false,name:"Forma"}))),
+          data.fitness?.timeline?.length>0&&h(ResponsiveContainer,{width:"100%",height:140},h(LineChart,{data:data.fitness.timeline,margin:{top:5,right:4,left:0,bottom:0}},h(XAxis,{dataKey:"date",...ax(t),interval:"preserveStartEnd",minTickGap:40,tickFormatter:v=>fCorta(v)}),h(YAxis,{...ax(t),width:28}),h(ReferenceLine,{y:0,stroke:t.mt}),h(Tooltip,{contentStyle:t.tip,labelFormatter:v=>fCorta(v)}),h(Line,{type:"monotone",dataKey:"ctl",stroke:A.fit,strokeWidth:2,dot:false,name:"Fitness"}),h(Line,{type:"monotone",dataKey:"atl",stroke:A.fat,strokeWidth:2,dot:false,name:"Fatiga"}),h(Line,{type:"monotone",dataKey:"tsb",stroke:A.bat,strokeWidth:1.5,dot:false,name:"Forma"}))),
+          data.fitness?.timeline?.length>0&&h(Leyenda,{t,items:[{l:"Fitness (42 d)",c:A.fit},{l:"Fatiga (7 d)",c:A.fat},{l:"Forma = Fitness − Fatiga",c:A.bat}]}),
           (fit.status||fit.advice)&&h("div",{style:{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",fontSize:13,color:t.tx,background:t.ph,borderRadius:8,padding:"10px 12px",lineHeight:1.45}},
             fit.status&&(()=>{const c={desentrenado:A.steps,descansado:A.bat,equilibrado:A.stress,cargando:A.fat,fatigado:A.hr}[fit.status]||t.sb;
               return h("span",{style:{fontSize:12,fontWeight:600,color:c,background:c+"1f",borderRadius:6,padding:"2px 8px",textTransform:"capitalize"}},fit.status)})(),
@@ -1363,20 +1572,30 @@ function App(){
                 h("span",{style:{fontSize:18,fontWeight:600,color:t.tx}},String(acwr.ratio).replace(".",",")),
                 acwr.risk&&h("span",{style:{fontSize:12,fontWeight:600,color:c,background:c+"1f",borderRadius:6,padding:"3px 8px",textTransform:"capitalize"}},acwr.risk)))})():null
         ),
-        races.length>0&&h(Card,{title:"Predicción de Carreras",accent:A.vo2,t,style:{marginBottom:14}},
-          h("div",{style:{fontSize:11,color:t.sb,marginBottom:4}},"VO₂ Max "+vo2+" ml/kg/min "+
-            (data.vo2max_source==="garmin_running"?"(medido por Garmin corriendo)":"(estimado desde el FTP — sincroniza Garmin para el real)")+
-            " · FTP "+(data.profile?.ftp||"—")+"W"),
-          races.map((r,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",padding:"8px 0",borderBottom:i<races.length-1?"1px solid "+t.bd:"none"}},h("span",{style:{width:55,fontSize:13,fontWeight:700,color:t.tx}},r.distance),h("div",{style:{flex:1,marginRight:8}},h("div",{style:{height:6,background:t.ph,borderRadius:3,overflow:"hidden"}},h("div",{style:{width:Math.min(100,r.km/42.195*100)+"%",height:"100%",background:A.vo2,borderRadius:3}}))),h("span",{style:{width:65,fontSize:14,fontWeight:700,color:t.tx,textAlign:"right"}},r.time),h("span",{style:{width:55,fontSize:11,color:t.sb,textAlign:"right"}},r.pace)))
+        races.length>0&&h(Card,{title:"Predicción de carreras",accent:A.vo2,t,style:{marginBottom:14}},
+          rb&&h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.45,marginTop:-4}},
+            "Fórmula de Riegel desde tu mejor carrera de los últimos 4 meses: ",
+            h("strong",{style:{color:t.tx}},rb.name||"carrera")," ("+nf(rb.km)+" km en "+fmtSec(rb.seconds)+", "+fCorta(rb.date)+"). ",
+            "La maratón usa un exponente más prudente (1,08); da por hecho que llegas con el volumen y las tiradas largas hechas."),
+          races.map((r,i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",padding:"8px 0",borderBottom:i<races.length-1?"1px solid "+t.bd:"none"}},h("span",{style:{width:70,fontSize:13,fontWeight:700,color:t.tx}},r.distance==="Media Maratón"?"Media":r.distance),h("div",{style:{flex:1,marginRight:8}},h("div",{style:{height:6,background:t.ph,borderRadius:3,overflow:"hidden"}},h("div",{style:{width:Math.min(100,r.km/42.195*100)+"%",height:"100%",background:A.vo2,borderRadius:3}}))),h("span",{style:{width:65,fontSize:14,fontWeight:700,color:t.tx,textAlign:"right"}},r.time),h("span",{style:{width:62,fontSize:11,color:t.sb,textAlign:"right"}},r.pace))),
+          h("div",{style:{fontSize:11,color:t.sb,borderTop:"1px solid "+t.ln,paddingTop:8,lineHeight:1.45}},
+            "VO₂ máx "+(vo2||"—")+" ml/kg/min — "+(data.vo2max_source==="garmin_running"?"medido por Garmin corriendo"+(data.vo2max_running_date?" (último dato "+fCorta(data.vo2max_running_date)+")":""):vo2?"estimado desde tu FTP de bici, no vale para correr":"sin dato")+
+            ". No interviene en la predicción."+(data.profile?.ftp?" FTP "+data.profile.ftp+" W: el que tienes puesto en Strava, de bici.":""))
         ),
-        h(Card,{title:"Training Readiness",accent:rdColor(rd.score||0),t,style:{marginBottom:14}},
-          h("div",{style:{textAlign:"center",marginBottom:8}},h(Ring,{value:rd.score||0,max:100,size:100,stroke:9,color:rdColor(rd.score||0)},h("span",{style:{fontSize:28,fontWeight:700,color:t.tx}},rd.score||0),h("span",{style:{fontSize:11,color:t.sb}},"/ 100"))),
-          rd.breakdown&&Object.entries(rd.breakdown).map(([k,v],i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:8,marginBottom:4}},h("span",{style:{width:85,fontSize:11,fontWeight:600,color:t.tx}},k==="sleep"?"Sueño":k==="hrv"?"HRV":k==="body_battery"?"Body Battery":"Carga"),h("div",{style:{flex:1,height:8,background:t.ph,borderRadius:4,overflow:"hidden"}},h("div",{style:{width:(v.value||0)+"%",height:"100%",background:[A.sleep,A.fit,A.bat,A.fat][i],borderRadius:4}})),h("span",{style:{width:28,fontSize:11,fontWeight:700,color:t.tx,textAlign:"right"}},v.value||0)))
+        h(Card,{title:"Readiness (cálculo propio)",accent:rdColor(rd.score||0),t,style:{marginBottom:14}},
+          h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.45,marginTop:-4}},
+            "No es el Training Readiness de Garmin: lo calcula esta app con sueño (30 %), HRV contra tu rango normal (25 %), Body Battery actual (25 %) y carga de 7 días (20 %)"+
+            (rd.rhr_baseline?", y resta puntos si la FC en reposo supera tu media de "+rd.rhr_baseline+" ppm":"")+"."+
+            ((rd.missing||[]).length?" Hoy falta: "+rd.missing.map(k=>({sleep:"sueño",hrv:"HRV",body_battery:"Body Battery"})[k]).join(", ")+"; su peso se reparte entre el resto.":"")),
+          h("div",{style:{textAlign:"center",marginBottom:8}},h(Ring,{value:rd.score||0,max:100,size:100,stroke:9,color:rdColor(rd.score||0)},h("span",{style:{fontSize:28,fontWeight:700,color:t.tx}},rd.score!=null?rd.score:"—"),h("span",{style:{fontSize:11,color:t.sb}},"/ 100"))),
+          rd.breakdown&&Object.entries(rd.breakdown).map(([k,v],i)=>h("div",{key:i,style:{display:"flex",alignItems:"center",gap:8,marginBottom:4}},h("span",{style:{width:85,fontSize:11,fontWeight:600,color:t.tx}},(k==="sleep"?"Sueño":k==="hrv"?"HRV":k==="body_battery"?"Body Battery":"Carga")+" "+v.weight+"%"),h("div",{style:{flex:1,height:8,background:t.ph,borderRadius:4,overflow:"hidden"}},h("div",{style:{width:(v.value||0)+"%",height:"100%",background:[A.sleep,A.fit,A.bat,A.fat][i],borderRadius:4}})),h("span",{style:{width:42,fontSize:11,fontWeight:700,color:v.value==null?t.mt:t.tx,textAlign:"right"}},v.value==null?"sin dato":v.value))),
+          rd.rhr_penalty>0&&h("div",{style:{fontSize:12,color:t.sb}},"−"+rd.rhr_penalty+" por FC en reposo elevada")
         ),
         h(Card,{title:"Volumen — 3 semanas",t},
           h("div",{style:{display:"flex",justifyContent:"space-around"}},
-            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:20,fontWeight:700,color:t.tx}},vol21.km.toFixed(0)),h("div",{style:{fontSize:11,color:t.sb}},"km")),
-            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:20,fontWeight:700,color:t.tx}},Math.round(vol21.elev).toLocaleString()),h("div",{style:{fontSize:11,color:t.sb}},"m desnivel")),
+            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:20,fontWeight:700,color:t.tx}},nf(vol21.run)),h("div",{style:{fontSize:11,color:t.sb,display:"flex",alignItems:"center",gap:4,justifyContent:"center"}},h(Dot,{c:A.run,s:6}),"km corriendo")),
+            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:20,fontWeight:700,color:t.tx}},nf(vol21.ride)),h("div",{style:{fontSize:11,color:t.sb,display:"flex",alignItems:"center",gap:4,justifyContent:"center"}},h(Dot,{c:A.ride,s:6}),"km en bici")),
+            h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:20,fontWeight:700,color:t.tx}},Math.round(vol21.elev).toLocaleString("es-ES")),h("div",{style:{fontSize:11,color:t.sb}},"m desnivel")),
             h("div",{style:{textAlign:"center"}},h("div",{style:{fontSize:20,fontWeight:700,color:t.tx}},vol21.n),h("div",{style:{fontSize:11,color:t.sb}},"actividades"))
           )
         )
@@ -1386,34 +1605,18 @@ function App(){
       tab==="actividades"&&h(React.Fragment,null,
         h(Graficas,{an,t}),
         h(Calendario,{cal:an.calendar,t,acts,onPick:setSel}),
-        h("div",{style:{fontSize:13,fontWeight:600,color:t.tx,margin:"6px 2px 10px"}},"Historial"),
-        h("div",{style:{display:"flex",gap:6,marginBottom:14,flexWrap:"wrap"}},
-          ["Todas","Run","Ride","Hike"].map(f=>{const on=flt===f,c=SC[f];return h("button",{key:f,onClick:()=>setFlt(f),style:{height:36,padding:"0 14px",borderRadius:18,fontSize:12,fontWeight:600,cursor:"pointer",display:"flex",alignItems:"center",gap:6,
-            border:"1px solid "+(on?(c||t.tx):t.bd),background:on?(c||t.tx):t.cd,color:on?(c?"#fff":t.bg):t.sb}},
-            c&&h(Ic,{n:SI[f],s:15,c:on?"#fff":c}),f==="Todas"?"Todas":f==="Run"?"Correr":f==="Ride"?"Bici":"Senderismo")})),
-        filtered.map((a,i)=>h("div",{key:i,onClick:()=>setSel(a),style:{background:t.cd,borderRadius:12,padding:"14px 16px",marginBottom:8,border:"1px solid "+t.bd,borderLeft:"3px solid "+(SC[a.sport]||"#666"),cursor:"pointer"}},
-          h("div",{style:{display:"flex",alignItems:"center",gap:12,marginBottom:10}},
-            h(SportIcon,{sport:a.sport}),
-            h("div",{style:{flex:1,minWidth:0}},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},a.name),h("div",{style:{fontSize:12,color:t.sb,marginTop:1}},a.date_formatted||a.date)),
-            h("div",{style:{display:"flex",alignItems:"center",gap:6,flex:"0 0 auto"}},(a.effort||0)>0&&h("div",{style:{padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:600,background:(a.effort||0)>100?t.bR.b:(a.effort||0)>50?t.bY.b:t.bG.b,color:(a.effort||0)>100?t.bR.f:(a.effort||0)>50?t.bY.f:t.bG.f}},"RE "+a.effort),h("span",{style:{fontSize:18,color:t.mt}},"›"))
-          ),
-          h("div",{style:{display:"flex",gap:18,flexWrap:"wrap"}},
-            [{l:"Distancia",v:a.distance+" km"},{l:"Tiempo",v:a.time},{l:"Desnivel",v:"↑"+a.elevation+"m"}].map((s,j)=>h("div",{key:j},h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},s.v),h("div",{style:{fontSize:11,color:t.sb}},s.l))),
-            a.pace&&h("div",null,h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},a.pace+"/km"),h("div",{style:{fontSize:11,color:t.sb}},"Ritmo")),
-            a.avg_speed&&h("div",null,h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},a.avg_speed),h("div",{style:{fontSize:11,color:t.sb}},"Vel.")),
-            a.avg_watts&&h("div",null,h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},Math.round(a.avg_watts)+"W"),h("div",{style:{fontSize:11,color:t.sb}},"Potencia"))
-          )
-        ))
+        h(Historial,{acts,t,flt,setFlt,onPick:setSel})
       ),
 
       // === COACH ===
       // === CARRERAS ===
       tab==="carreras"&&h(Carreras,{t,data:raceCal,onSign:signRace,onSeen:seenRaces,onOpen:r=>setSelRaceId(r.id),onRefresh:refreshRaces,busy:racesBusy}),
 
-      tab==="coach"&&h(Coach,{t,ctx:coachCtx,onClearCtx:()=>setCoachCtx(null),plan:data.scheduled_workouts,planAt:data.meta?.plan_synced,focus:planFocus,draft:coachDraft})
+      tab==="coach"&&h(Coach,{t,ctx:coachCtx,onClearCtx:()=>setCoachCtx(null),plan:data.scheduled_workouts,planAt:data.meta?.plan_synced,focus:planFocus,draft:coachDraft,
+        races:raceCal&&raceCal.items,objetivo:h(Objetivo,{t,data,races:raceCal&&raceCal.items,compact:true})})
     ),
     sel&&h(Detail,{a:sel,onClose:()=>setSel(null),t,onAsk:askCoach}),
-    selRace&&h(RaceSheet,{r:selRace,t,onClose:()=>setSelRaceId(null),onSign:signRace,onAsk:askRace,preds:data.race_predictions,home:raceCal&&raceCal.home}),
+    selRace&&h(RaceSheet,{r:selRace,t,onClose:()=>setSelRaceId(null),onSign:signRace,onAsk:askRace,preds:data.race_predictions,basis:data.race_basis,home:raceCal&&raceCal.home}),
     h("div",{style:{textAlign:"center",padding:"0 0 calc(80px + env(safe-area-inset-bottom))",marginTop:-72,fontSize:11,color:t.sb}},"Garmin + Strava · "+(data.profile?.name||"Mi Salud"))
   );
 }

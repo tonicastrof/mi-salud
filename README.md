@@ -92,11 +92,23 @@ mi-salud-final/
   la semana a medias, así que la referencia bajaba sola según avanzaba la semana.
 - Predicción carreras (5K, 10K, media, maratón)
 
-  El VO₂max que se muestra es el que mide Garmin **corriendo**. Solo si Garmin
-  no lo da se recurre a la estimación desde el FTP, que es una fórmula de
-  ciclismo y se queda muy corta para correr. Los tiempos en sí se calibran con
-  tu mejor ritmo real de 5 km+, así que no dependen del VO₂max.
-- Training Readiness (compuesto)
+  Fórmula de Riegel desde tu mejor carrera de 3-30 km de los últimos 120 días
+  (la que da el 10K equivalente más rápido), con exponente 1,06 y 1,08 para la
+  maratón. La tarjeta dice qué carrera se usó. El VO₂max no interviene: el que
+  se muestra es el de Garmin corriendo (se conserva el último si hoy no llega)
+  y, solo si Garmin nunca lo ha dado, la estimación desde el FTP de bici,
+  marcada como tal.
+- Readiness (cálculo propio, no el de Garmin): sueño 30 %, HRV 25 % contra tu
+  rango normal de Garmin, Body Battery 25 %, carga 20 %, y penalización si la
+  FC en reposo supera tu mediana. Si falta un componente no se inventa: su
+  peso se reparte entre el resto.
+- Deportes por `sport_type` de Strava: pádel, fuerza, etc. van a «Otros» y no
+  suman km ni ritmos de carrera. El volumen se separa en carrera y bici, y la
+  semana en curso se compara con las anteriores **al mismo día de la semana**.
+- Bloque «Objetivo» (Maratón de Zaragoza, 18-abr-2027; o la maratón a la que
+  te apuntes en Carreras) en Resumen y Coach: cuenta atrás, semana del plan,
+  km hechos vs planificados, tirada larga por semana y evolución de la
+  predicción.
 - Volumen por semana y por mes (16 semanas / 12 meses)
 - Calendario de días entrenados (12 semanas), racha y días de descanso
 - Reparto por deporte, por día de la semana y por franja horaria

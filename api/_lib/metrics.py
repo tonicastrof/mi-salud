@@ -394,7 +394,7 @@ def calculate_training_summary(activities: list, days: int = 21) -> dict:
 
     total_km = sum(a.get("distance", 0) for a in recent)
     total_elev = sum(a.get("elevation", 0) for a in recent)
-    total_cal = sum(a.get("calories", 0) for a in recent)
+    total_cal = sum(a.get("calories") or 0 for a in recent)
     total_time = sum(a.get("moving_time_sec", 0) for a in recent)
 
     by_sport = {}
