@@ -30,7 +30,7 @@ from _lib.auth import authorized, deny
 from _lib.workouts import mark_done
 from _lib.compliance import compare, cache_key, align, flatten
 from _lib.strava_client import StravaClient
-from _lib import races
+from _lib import races, zapatillas
 
 
 def refresh_plan(meta=None):
@@ -77,8 +77,9 @@ class handler(BaseHTTPRequestHandler):
             else:
                 data = load("garmin_plan") or {"workouts": [], "synced_at": None}
             strava = load("strava") or {}
-            self._r(200, dict(data, workouts=mark_done(data.get("workouts"),
-                                                       strava.get("activities"))))
+            self._r(200, dict(data, workouts=zapatillas.poner_en_entrenos(
+                zapatillas.crear_desde_redis(strava),
+                mark_done(data.get("workouts"), strava.get("activities")))))
         except Exception as e:
             self._r(503 if "conectar" in str(e) else 500, {"error": str(e)})
 
@@ -134,7 +135,7 @@ class handler(BaseHTTPRequestHandler):
                     data = load(races.KEY_RACES) or {}
                     data["error"] = str(e)
                     save(races.KEY_RACES, data)
-            self._r(200, races.payload())
+            self._r(200, zapatillas.poner_en_carreras(races.payload(), load("strava")))
         except Exception as e:
             self._r(500, {"error": str(e)})
 
@@ -154,7 +155,7 @@ class handler(BaseHTTPRequestHandler):
                 races.mark_seen()
             else:
                 return self._r(400, {"error": "Acción desconocida"})
-            self._r(200, races.payload())
+            self._r(200, zapatillas.poner_en_carreras(races.payload(), load("strava")))
         except KeyError as e:
             self._r(404, {"error": str(e).strip("'")})
         except Exception as e:

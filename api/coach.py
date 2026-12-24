@@ -27,6 +27,7 @@ from _lib.analytics import build_analytics
 from _lib.coach_context import build_context, build_plan_block
 from _lib.auth import authorized
 from _lib.workouts import mark_done, attach_compliance
+from _lib import zapatillas
 
 MODEL = os.getenv("COACH_MODEL", "claude-sonnet-5")
 MAX_TOKENS = 3000
@@ -95,7 +96,8 @@ class handler(BaseHTTPRequestHandler):
                 return
             try:
                 texto = "\n\n".join([ROLE_PEGAR + "\n" + REGLAS,
-                                      self._build_dossier(q.get("activity_id", [None])[0]),
+                                      self._build_dossier(q.get("activity_id", [None])[0],
+                                                          q.get("lluvia", [""])[0].split(",")),
                                       CIERRE_PEGAR])
             except Exception as e:
                 self._r(500, {"error": f"No se pudo leer tus datos: {e}"})
@@ -143,7 +145,7 @@ class handler(BaseHTTPRequestHandler):
             return
 
         try:
-            context = self._build_dossier(body.get("activity_id"))
+            context = self._build_dossier(body.get("activity_id"), body.get("lluvia"))
         except Exception as e:
             self._r(500, {"error": f"No se pudo leer tus datos: {e}"})
             return
@@ -233,23 +235,30 @@ class handler(BaseHTTPRequestHandler):
             messages.pop()
         return messages
 
-    def _build_dossier(self, activity_id):
+    def _build_dossier(self, activity_id, lluvia=None):
+        """lluvia: fechas con lluvia fuerte prevista, que manda el navegador (es
+        quien tiene la previsión); solo cambia la zapatilla recomendada."""
         garmin = load("garmin") or {}
         strava = load("strava") or {}
         metrics = load("metrics") or {}
         activities = strava.get("activities", []) or []
         context = build_context(garmin, strava, metrics, build_analytics(activities))
-        plan = build_plan_block(attach_compliance(
-            mark_done((load("garmin_plan") or {}).get("workouts"), activities), load))
+        rec = zapatillas.crear_desde_redis(strava)
+        fechas = {str(d) for d in lluvia} if isinstance(lluvia, list) else set()
+        plan = build_plan_block(zapatillas.poner_en_entrenos(rec, attach_compliance(
+            mark_done((load("garmin_plan") or {}).get("workouts"), activities), load), fechas))
         if plan:
             context += "\n" + plan
         try:
             from _lib.races import coach_block
-            carreras = coach_block()
+            carreras = coach_block(rec)
             if carreras:
                 context += "\n" + carreras
         except Exception:
             pass  # sin Redis de carreras el dossier sigue valiendo
+        desgaste = zapatillas.bloque_desgaste(rec)
+        if desgaste:
+            context += "\n\n" + desgaste
 
         if activity_id:
             detail = self._activity_detail(activity_id, activities)

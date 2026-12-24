@@ -14,6 +14,7 @@ from datetime import datetime
 
 from .analytics import build_analytics, WEEKDAYS
 from .tz import ahora
+from .zapatillas import lineas_dossier
 
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
@@ -301,6 +302,7 @@ def build_plan_block(workouts) -> str:
             lines.extend("  " + l for l in w["compliance"]["summary"].split("\n"))
             continue
         lines.extend(_steps_text(w.get("steps")))
+        lines.extend("  " + l for l in lineas_dossier(w.get("zapatilla")))
     return ("## Próximos entrenos programados en Garmin\n"
             "Esto es lo que el plan del reloj tiene previsto. Tenlo en cuenta al "
             "aconsejar: si la fatiga o el sueño no acompañan, dilo y propón cómo "

@@ -7,6 +7,7 @@ from _lib.analytics import build_analytics
 from _lib.auth import authorized, deny
 from _lib.workouts import mark_done
 from _lib.strava_client import sport_category
+from _lib import zapatillas
 
 
 def _normalize(activities):
@@ -34,6 +35,7 @@ class handler(BaseHTTPRequestHandler):
         meta = load("meta") or {}
         plan = load("garmin_plan") or {}
         acts = _normalize(s.get("activities", []))
+        rec = zapatillas.crear_desde_redis(s)
 
         payload = {
             "meta": meta,
@@ -57,7 +59,9 @@ class handler(BaseHTTPRequestHandler):
             "rhr_trend": g.get("rhr_trend", []),
             "body_battery_week": g.get("body_battery_week", []),
             # Garmin Coach / calendario
-            "scheduled_workouts": mark_done(plan.get("workouts"), acts),
+            "scheduled_workouts": zapatillas.poner_en_entrenos(
+                rec, mark_done(plan.get("workouts"), acts)),
+            "zapatillas": zapatillas.resumen(rec),
             # Strava
             "activities": acts,
             "analytics": build_analytics(acts),

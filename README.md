@@ -13,6 +13,8 @@ mi-salud-final/
 │   │   ├── coach_context.py  ← Dossier del atleta para el entrenador IA
 │   │   ├── archive.py        ← Ficha diaria: guarda el día en el histórico
 │   │   ├── races.py          ← Carreras de Carreiras Galegas, apuntados y novedades
+│   │   ├── reglas_zapatillas.py ← Reglas: qué zapatilla toca en cada entreno o carrera
+│   │   ├── zapatillas.py     ← Km de Strava, desgaste, reservas y resumen del material
 │   │   └── cache.py          ← Upstash Redis
 │   ├── sync-garmin.py        ← Endpoint: descargar datos Garmin
 │   ├── sync-strava.py        ← Endpoint: descargar datos Strava
@@ -28,6 +30,8 @@ mi-salud-final/
 │   │                           y /api/races: carreras de Carreiras Galegas)
 │   ├── login.py              ← Endpoint: inicio de sesión de la app (cookie)
 │   └── coach.py              ← Endpoint: entrenador IA (Claude)
+├── api/zapatillas.json       ← Tus zapatillas: rol, km de vida útil, foto y umbrales
+├── public/zapatillas/        ← Fotos de las zapatillas
 ├── public/index.html         ← La app (React sin compilar, se sirve tal cual)
 ├── tests/                    ← Tests (pytest), se pasan en GitHub Actions
 ├── vercel.json
@@ -241,6 +245,29 @@ ropa según la sensación térmica, frontal si anochece…
 - Llega hasta 16 días, de sobra para las 2 semanas del plan.
 - «Preguntar por este entreno» añade la previsión a la pregunta, para que el
   entrenador tenga en cuenta lluvia y viento.
+
+## Zapatilla recomendada
+
+Cada entreno de correr pendiente (pestaña Coach) y cada carrera apuntada
+(pestaña Carreras) lleva su zapatilla, con el motivo y los km que le quedan. En
+el informe sale debajo de cada uno, y al final va el desgaste del material.
+
+- **Tus zapatillas** están en `api/zapatillas.json`: nombre, `gear_id`, foto,
+  rol, km máximos y si está activa. Ahí también están los umbrales (4:15/km,
+  75 min, 16 km...), las reservas y la carrera objetivo.
+- Con `gear_id: null` se busca por el nombre: basta con que el de Strava lleve
+  todas las palabras del nuestro («New Balance FuelCell Rebel v5» vale para
+  «New Balance Rebel v5»). Si no la encuentra sale con 0 km y «Añádela en
+  Strava».
+- **Las reglas** están en `api/_lib/reglas_zapatillas.py`, y sus tests en
+  `tests/test_zapatillas.py`.
+- **Las fotos** van en `public/zapatillas/` con el nombre que diga `foto`. Si
+  falta una sale un icono.
+- La lluvia fuerte (10 mm o más ese día) no cambia la zapatilla: solo añade la
+  de lluvia como alternativa en los rodajes suaves que no son largos.
+- El calendario de carreras no trae el desnivel: «trail» se decide por el tipo
+  de prueba (Trail, Cross o Andaina). Los entrenos de trail de Garmin también
+  van con las de trail; si se gastan, la reserva es la de lluvia.
 
 ## Entrenador IA (Claude)
 

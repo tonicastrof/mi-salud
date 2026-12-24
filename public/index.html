@@ -66,6 +66,7 @@ const IC={
   snow:["M7 15h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 8.1 3.5 3.5 0 0 0 7 15z","M8 19h.01M12 19h.01M16 19h.01M10 22h.01M14 22h.01"],
   fog:["M4 9h16","M4 13h16","M4 17h12"],
   wind:["M3 8h10a3 3 0 1 0-3-3","M3 12h15a3 3 0 1 1-3 3","M3 16h7"],
+  shoe:["M3 7c1.5 1.6 3.6 1.6 5 0l5.2 5 5 1.2c1.9.4 2.8 1.6 2.8 3.3V18H3z","M3 15h18M10.5 9.5 9 11M12.7 11.6 11.2 13.1"],
   drop:["M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"],
 };
 function Ic({n,s,w,c,style}){
@@ -483,6 +484,68 @@ function Historial({acts,t,flt,setFlt,onPick}){
     shown.length>n&&h("button",{onClick:()=>setN(n+40),style:{width:"100%",height:44,border:"none",borderRadius:10,background:t.ph,color:t.ac,fontSize:13,fontWeight:600,cursor:"pointer",marginTop:4}},"Ver más ("+(shown.length-n)+" más)"));
 }
 
+// ─── Zapatilla recomendada (reglas en api/_lib/reglas_zapatillas.py) ───
+// Las fichas van con memo: solo se repintan si cambian los datos o el tema
+const _sinFoto=new Set();      // fotos que no existen: no se vuelven a pedir
+const Foto=React.memo(function Foto({src,s,t,alt}){
+  const[mal,setMal]=useState(!src||_sinFoto.has(src));
+  return h("span",{style:{width:s,height:s,flex:"0 0 auto",borderRadius:Math.round(s/5),overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",
+      background:mal?t.acS:"#fff",color:t.ac,border:"1px solid "+t.bd}},
+    mal?h(Ic,{n:"shoe",s:Math.round(s*0.5),w:1.8})
+      :h("img",{src,alt:alt||"",width:s,height:s,loading:"lazy",decoding:"async",onError:()=>{_sinFoto.add(src);setMal(true)},style:{width:"100%",height:"100%",objectFit:"contain",display:"block"}}));
+});
+// Verde hasta el 75 % de la vida útil, ámbar hasta el 90 %, rojo después
+const vidaColor=(p)=>p>90?A.hr:p>75?A.stress:A.bat;
+function Vida({z,t}){
+  return h("div",{style:{display:"flex",alignItems:"center",gap:8}},
+    h("div",{role:"progressbar","aria-label":"Vida útil de "+z.nombre,"aria-valuenow":Math.min(100,z.pct),"aria-valuemin":0,"aria-valuemax":100,
+      style:{flex:1,height:5,borderRadius:3,background:t.bd,overflow:"hidden"}},
+      h("div",{style:{width:Math.min(100,z.pct)+"%",height:"100%",borderRadius:3,background:vidaColor(z.pct)}})),
+    h("span",{style:{fontSize:11,color:t.sb,whiteSpace:"nowrap"}},h("strong",{style:{color:t.tx,fontWeight:600}},z.km)," / "+z.km_max+" km"));
+}
+function AvisoZ({txt,t}){
+  if(!txt)return null;const grave=txt.startsWith("⚠️");
+  return h("span",{style:{alignSelf:"flex-start",display:"inline-flex",alignItems:"center",gap:4,fontSize:11,fontWeight:600,borderRadius:6,padding:"2px 7px",background:grave?t.bY.b:t.acS,color:grave?t.bY.f:t.ac}},
+    grave&&h(Ic,{n:"alert",s:12}),txt.replace("⚠️ ","").replace(/^./,c=>c.toUpperCase()));
+}
+const Zapatilla=React.memo(function Zapatilla({z,t,style}){
+  if(!z)return null;
+  return h("div",{style:{background:t.ph,borderRadius:12,padding:10,display:"flex",flexDirection:"column",gap:8,...(style||{})}},
+    h("div",{style:{display:"flex",gap:12,alignItems:"center"}},
+      h(Foto,{src:z.foto,s:56,t}),
+      h("div",{style:{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:3}},
+        h("div",{style:{fontSize:13,fontWeight:600,color:t.tx,lineHeight:1.3}},z.nombre),
+        h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.35}},z.motivo),
+        h(Vida,{z,t}),
+        h(AvisoZ,{txt:z.aviso,t}))),
+    (z.sugerencias||[]).map((s,i)=>h("div",{key:i,style:{display:"flex",gap:8,alignItems:"center",borderTop:"1px dashed "+t.bd,paddingTop:8}},
+      h(Foto,{src:s.foto,s:28,t}),
+      h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.4}},h("strong",{style:{color:t.ac,fontWeight:600}},"Sugerencia · "),s.texto,s.aviso?" ("+s.aviso.replace("⚠️ ","")+")":""))));
+});
+const ROL_Z={diario:"Diario",calidad_y_largas:"Calidad y largas",trail:"Trail",lluvia_trail:"Lluvia",carrera_corta:"Hasta 10K",maraton:"Media y maratón"};
+const Material=React.memo(function Material({info,t}){
+  if(!info||!(info.material||[]).length)return null;
+  const prev=(z)=>!z.activa?"Retirada":z.limite?nf(z.km_semana)+" km/sem · límite hacia "+pDate(z.limite).toLocaleDateString("es",{month:"short",year:"numeric"}):
+    z.km>=z.km_max?"Ya en el límite":"Sin uso en las últimas 4 semanas";
+  return h("div",{style:{background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:16,marginBottom:14}},
+    h("div",{style:{fontSize:14,fontWeight:600,color:t.tx}},"Mis zapatillas"),
+    h("div",{style:{fontSize:12,color:t.sb,margin:"4px 0 4px",lineHeight:1.45}},"Km de Strava y cuándo llegará cada una a su límite al ritmo de las últimas 4 semanas."),
+    info.material.map((z,i)=>h("div",{key:z.nombre,style:{display:"flex",gap:12,alignItems:"center",padding:"10px 0",borderTop:i?"1px solid "+t.ln:"none",opacity:z.activa?1:0.55}},
+      h(Foto,{src:z.foto,s:48,t}),
+      h("div",{style:{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:3}},
+        h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:8}},
+          h("span",{style:{fontSize:13,fontWeight:600,color:t.tx}},z.nombre),h("span",{style:{fontSize:11,color:t.sb,whiteSpace:"nowrap"}},ROL_Z[z.rol]||z.rol)),
+        h(Vida,{z,t}),
+        h("div",{style:{fontSize:11,color:t.sb}},prev(z)),
+        h(AvisoZ,{txt:z.aviso,t})))));
+});
+// Días con lluvia fuerte según la previsión ya descargada para las tarjetas del
+// tiempo. Si tarda, se sigue sin ella: solo afina la recomendación.
+async function diasLluvia(mm){
+  const j=await Promise.race([cargarTiempo(),new Promise(r=>setTimeout(r,1500))]).catch(()=>null);
+  const d=j&&j.daily;return d&&mm?d.time.filter((x,i)=>(d.precipitation_sum[i]||0)>=mm):[];
+}
+
 // ─── Próximos entrenos de Garmin Coach ───
 const STEP_C={warmup:A.steps,cooldown:A.steps,interval:A.run,recovery:A.bat,rest:A.bat};
 const SPORT_I={running:"run",trail_running:"run",treadmill_running:"run",cycling:"ride",indoor_cycling:"ride",virtual_ride:"ride",hiking:"hike",walking:"walk",strength_training:"gym",swimming:"swim",lap_swimming:"swim"};
@@ -523,6 +586,7 @@ function Steps({steps,t}){
             st.target&&h("div",{style:{fontSize:11,color:t.sb}},"Objetivo: "+st.target),
             st.note&&h("div",{style:{fontSize:11,color:t.mt,marginTop:1}},st.note)))));
 }
+const MB12={marginBottom:12};
 // ¿Choca el entreno con una carrera apuntada (mismo día o la víspera)?
 function choque(w,races){
   if(!w||w.done||!races)return null;
@@ -539,7 +603,8 @@ function choque(w,races){
   }
   return null;
 }
-function Plan({t,workouts,syncedAt,onAsk,focus,races}){
+function Plan({t,workouts,syncedAt,onAsk,focus,races,lluviaMm}){
+  const[lluvia,setLluvia]=useState([]);
   const[ws,setWs]=useState(workouts||[]);
   const[at,setAt]=useState(syncedAt);
   const[open,setOpen]=useState(null);
@@ -547,6 +612,9 @@ function Plan({t,workouts,syncedAt,onAsk,focus,races}){
   const[busy,setBusy]=useState(false);
   const[err,setErr]=useState("");
   useEffect(()=>{setWs(workouts||[]);setAt(syncedAt)},[workouts,syncedAt]);
+  // La previsión solo se pide si a algún entreno la lluvia le añade una sugerencia
+  const depende=ws.some(w=>w.zapatilla_lluvia);
+  useEffect(()=>{if(!depende)return;let vivo=true;diasLluvia(lluviaMm).then(d=>{if(vivo)setLluvia(d)});return()=>{vivo=false}},[depende,lluviaMm]);
   // Si vienes desde «Hoy» o desde el widget, se abre ese entreno
   useEffect(()=>{if(!focus)return;const i=(workouts||[]).findIndex(w=>w.date===focus.date&&w.title===focus.title);if(i>=0)setOpen(i)},[focus,workouts]);
   const refrescar=async()=>{
@@ -580,6 +648,7 @@ function Plan({t,workouts,syncedAt,onAsk,focus,races}){
           w.coach&&h("span",{title:"Garmin Coach",style:{flex:"0 0 auto",padding:"2px 6px",borderRadius:6,fontSize:11,fontWeight:600,background:t.ph,color:t.sb}},"Coach"),
           h("span",{style:{fontSize:16,color:t.mt,transform:abierto?"rotate(90deg)":"none",transition:"transform 0.2s"}},"›")),
         choque(w,races)&&h("div",{style:{display:"flex",gap:8,alignItems:"flex-start",fontSize:12,lineHeight:1.45,background:t.bY.b,color:t.bY.f,borderRadius:8,padding:"7px 10px",margin:"-4px 0 10px"}},h(Ic,{n:"alert",s:15}),choque(w,races)),
+        h(Zapatilla,{z:lluvia.includes(w.date)&&w.zapatilla_lluvia||w.zapatilla,t,style:MB12}),
         abierto&&h("div",{style:{padding:"0 0 12px 44px",display:"flex",flexDirection:"column",gap:8}},
           w.description&&h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.5}},w.description),
           !w.done&&h(Tiempo,{t,date:w.date,horasEntreno:horasDe(w)}),
@@ -903,7 +972,8 @@ function predSerie(acts,n){
 }
 
 // ─── Entrenador IA ───
-function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo}){
+function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo,zapas}){
+  const lluviaMm=zapas?zapas.lluvia_fuerte_mm:0;
   const[msgs,setMsgs]=useState(()=>{try{return JSON.parse(localStorage.getItem("coach_chat")||"[]")}catch(e){return[]}});
   const[input,setInput]=useState(ctx?("Analiza esta sesión: "+ctx.name):"");
   const[busy,setBusy]=useState(false);
@@ -931,7 +1001,7 @@ function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo}){
       const headers={"Content-Type":"application/json"};
       if(secret)headers["X-App-Secret"]=secret;
       const r=await fetch("/api/coach",{method:"POST",headers,
-        body:JSON.stringify({messages:next.map(m=>({role:m.role,content:m.content})),activity_id:ctx?ctx.id:null})});
+        body:JSON.stringify({messages:next.map(m=>({role:m.role,content:m.content})),activity_id:ctx?ctx.id:null,lluvia:await diasLluvia(lluviaMm)})});
       const j=await r.json();
       if(!r.ok){
         if(r.status===401)setNeedSecret(true);
@@ -942,14 +1012,14 @@ function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo}){
       }
     }catch(e){setErr("No se pudo conectar con el entrenador")}
     setBusy(false);
-  },[msgs,busy,secret,ctx]);
+  },[msgs,busy,secret,ctx,lluviaMm]);
 
   // Trae el informe completo y lo deja en el portapapeles para pegarlo en Claude
   const copiar=useCallback(async()=>{
     setCopia("cargando");setErr("");
     try{
       const headers={};if(secret)headers["X-App-Secret"]=secret;
-      const q="coach?dossier=1"+(ctx?"&activity_id="+ctx.id:"");
+      const q="coach?dossier=1"+(ctx?"&activity_id="+ctx.id:"")+"&lluvia="+(await diasLluvia(lluviaMm)).join(",");
       const r=await fetch("/api/"+q,{headers});
       const j=await r.json();
       if(!r.ok){if(r.status===401)setNeedSecret(true);setErr(j.error||"Error "+r.status);setCopia("");return}
@@ -962,7 +1032,7 @@ function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo}){
         setCopia("manual");
       }
     }catch(e){setErr("No se pudo generar el informe");setCopia("")}
-  },[secret,ctx]);
+  },[secret,ctx,lluviaMm]);
 
   // Deja la pregunta escrita; si el chat no está activo, sirve para copiarla junto al informe
   const preguntarEntreno=useCallback(async(w,resumen)=>{
@@ -982,7 +1052,8 @@ function Coach({t,ctx,onClearCtx,plan,planAt,focus,draft,races,objetivo}){
       h("button",{onClick:onClearCtx,style:chip(t,{flex:"0 0 auto",border:"none",background:t.ph})},h(Ic,{n:"close",s:12}),"Quitar")),
     // Lo de cada día primero: los entrenos programados en Garmin
     objetivo,
-    h(Plan,{t,workouts:plan,syncedAt:planAt,focus,races,onAsk:disabled?null:preguntarEntreno}),
+    h(Plan,{t,workouts:plan,syncedAt:planAt,focus,races,lluviaMm,onAsk:disabled?null:preguntarEntreno}),
+    h(Material,{info:zapas,t}),
     // Copiar el informe y preguntar en la app de Claude que ya pagas
     h("div",{style:{background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:16,marginBottom:14}},
       h("div",{style:{fontSize:14,fontWeight:600,color:t.tx,marginBottom:4}},"Preguntar en la app de Claude"),
@@ -1062,7 +1133,7 @@ function prediccion(r,preds,basis){const km=(r.km||[])[0];if(!km)return null;
   if(basis&&basis.km&&basis.seconds&&km>=1)return fmtSec(basis.seconds*Math.pow(km/basis.km,km>30?1.08:1.06));
   const p=(preds||[]).find(x=>x.km&&Math.abs(x.km-km)/km<0.1);return p?p.time:null}
 // Lo que se manda al servidor al apuntarse: la carrera tal cual, sin las marcas de la vista
-const raceSnap=(r)=>{const{is_new,signed,...x}=r;return x};
+const raceSnap=(r)=>{const{is_new,signed,zapatilla,...x}=r;return x};
 const ACTIONS_URL="https://github.com/tonicastrof/mi-salud/actions/workflows/carreras.yml";
 
 function TypeTag({r,t}){const c=RT[r.type]||t.sb;return h("span",{style:{fontSize:11,fontWeight:600,color:c,background:c+"1f",borderRadius:5,padding:"1px 6px"}},r.type)}
@@ -1077,9 +1148,10 @@ function SignBtn({r,t,onSign,big}){
       border:"1.5px solid "+(on?A.bat:t.bd),background:on?A.bat:t.cd,color:on?"#fff":t.mt}},h(Ic,{n:"check",s:20,w:2.4}));
 }
 
+const W100={flex:"1 0 100%"};
 function RaceRow({r,t,onSign,onOpen}){
   const d=pDate(r.date),c=RT[r.type]||t.sb,pz=plazoTag(r,t);
-  return h("div",{onClick:()=>onOpen(r),style:{background:t.cd,border:"1px solid "+t.bd,borderLeft:"3px solid "+(r.signed?A.bat:c),borderRadius:12,padding:12,display:"flex",gap:12,alignItems:"center",cursor:"pointer"}},
+  return h("div",{onClick:()=>onOpen(r),style:{background:t.cd,border:"1px solid "+t.bd,borderLeft:"3px solid "+(r.signed?A.bat:c),borderRadius:12,padding:12,display:"flex",flexWrap:"wrap",gap:12,alignItems:"center",cursor:"pointer"}},
     h("div",{style:{width:44,flex:"0 0 auto",textAlign:"center"}},
       h("div",{style:{fontSize:11,fontWeight:600,color:t.sb,textTransform:"uppercase"}},DSEM[d.getDay()]),
       h("div",{style:{fontSize:20,fontWeight:600,lineHeight:1.1,color:t.tx}},d.getDate()),
@@ -1089,7 +1161,8 @@ function RaceRow({r,t,onSign,onOpen}){
       h("div",{style:{fontSize:14,fontWeight:600,color:t.tx,lineHeight:1.3}},r.name),
       h("div",{style:{fontSize:12,color:t.sb,marginTop:2}},[r.place,r.km_casa!=null&&"a "+r.km_casa+" km",r.dist].filter(Boolean).join(" · ")),
       pz&&h("div",{style:{fontSize:12,color:pz.c,marginTop:2}},pz.v)),
-    h(SignBtn,{r,t,onSign}));
+    h(SignBtn,{r,t,onSign}),
+    r.signed&&h(Zapatilla,{z:r.zapatilla,t,style:W100}));
 }
 
 function RaceSheet({r,t,onClose,onSign,onAsk,preds,basis,home}){
@@ -1124,6 +1197,7 @@ function RaceSheet({r,t,onClose,onSign,onAsk,preds,basis,home}){
           celdas.map((x,i)=>
             h("div",{key:i,style:{textAlign:"center",borderLeft:i?"1px solid "+t.ln:"none",padding:"0 4px"}},
               h("div",{style:{fontSize:17,fontWeight:600,color:t.tx}},x.v),h("div",{style:{fontSize:12,color:t.sb}},x.l))))})(),
+        r.signed&&r.zapatilla&&h(Zapatilla,{z:r.zapatilla,t,style:{background:t.cd,border:"1px solid "+t.bd}}),
         filas.length>0&&h("div",{style:{background:t.cd,border:"1px solid "+t.bd,borderRadius:12,padding:"4px 16px"}},
           filas.map((f,i)=>h("div",{key:i,style:{display:"flex",justifyContent:"space-between",gap:12,padding:"11px 0",borderBottom:i<filas.length-1?"1px solid "+t.ln:"none"}},
             h("span",{style:{fontSize:12,color:t.sb}},f.l),h("span",{style:{fontSize:13,fontWeight:600,color:f.c||t.tx,textAlign:"right"}},f.v)))),
@@ -1615,7 +1689,7 @@ function App(){
       // === CARRERAS ===
       tab==="carreras"&&h(Carreras,{t,data:raceCal,onSign:signRace,onSeen:seenRaces,onOpen:r=>setSelRaceId(r.id),onRefresh:refreshRaces,busy:racesBusy}),
 
-      tab==="coach"&&h(Coach,{t,ctx:coachCtx,onClearCtx:()=>setCoachCtx(null),plan:data.scheduled_workouts,planAt:data.meta?.plan_synced,focus:planFocus,draft:coachDraft,
+      tab==="coach"&&h(Coach,{t,zapas:data.zapatillas,ctx:coachCtx,onClearCtx:()=>setCoachCtx(null),plan:data.scheduled_workouts,planAt:data.meta?.plan_synced,focus:planFocus,draft:coachDraft,
         races:raceCal&&raceCal.items,objetivo:h(Objetivo,{t,data,races:raceCal&&raceCal.items,compact:true})})
     ),
     sel&&h(Detail,{a:sel,onClose:()=>setSel(null),t,onAsk:askCoach}),
