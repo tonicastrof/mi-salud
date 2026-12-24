@@ -1,0 +1,77 @@
+{
+  "_ayuda": [
+    "gear_id: el id de Strava (g + número). Con null se busca por el nombre en tu material de Strava.",
+    "foto: ruta dentro de public/ (public/zapatillas/rebel-v5.jpg se escribe /zapatillas/rebel-v5.jpg).",
+    "rol: diario, calidad_y_largas, lluvia_trail, carrera_corta o maraton.",
+    "activa: false para retirarla; se usará la siguiente opción de «reservas»."
+  ],
+  "zapatillas": [
+    {
+      "nombre": "New Balance Rebel v5",
+      "corto": "Rebel v5",
+      "gear_id": null,
+      "foto": "/zapatillas/rebel-v5.jpg",
+      "rol": "diario",
+      "km_max": 700,
+      "activa": true
+    },
+    {
+      "nombre": "New Balance SC Trainer v3",
+      "corto": "SC Trainer",
+      "gear_id": null,
+      "foto": "/zapatillas/sc-trainer-v3.jpg",
+      "rol": "calidad_y_largas",
+      "km_max": 800,
+      "activa": true
+    },
+    {
+      "nombre": "Adidas Adizero EVO SL",
+      "corto": "EVO SL",
+      "gear_id": "g28701670",
+      "foto": "/zapatillas/evo-sl.jpg",
+      "rol": "lluvia_trail",
+      "km_max": 750,
+      "activa": true
+    },
+    {
+      "nombre": "Nike Vaporfly 3",
+      "corto": "Vaporfly",
+      "gear_id": "g26150866",
+      "foto": "/zapatillas/vaporfly-3.jpg",
+      "rol": "carrera_corta",
+      "km_max": 450,
+      "activa": true
+    },
+    {
+      "nombre": "Nike Alphafly 3",
+      "corto": "Alphafly",
+      "gear_id": null,
+      "foto": "/zapatillas/alphafly-3.jpg",
+      "rol": "maraton",
+      "km_max": 450,
+      "activa": true
+    }
+  ],
+  "reservas": {
+    "diario": "calidad_y_largas",
+    "calidad_y_largas": "diario",
+    "lluvia_trail": "diario",
+    "carrera_corta": "calidad_y_largas",
+    "maraton": "carrera_corta"
+  },
+  "objetivos": [
+    { "name": "Maratón de Zaragoza", "date": "2027-04-18", "km": [42.195] }
+  ],
+  "umbrales": {
+    "ritmo_rapido": "4:15",
+    "larga_min": 75,
+    "larga_km": 16,
+    "carrera_larga_desde_km": 20,
+    "desnivel_alto_m_por_km": 20,
+    "prueba_semanas_min": 2,
+    "prueba_semanas_max": 8,
+    "prueba_max_sesiones": 3,
+    "aviso_desgaste_pct": 90,
+    "lluvia_fuerte_mm": 10
+  }
+}

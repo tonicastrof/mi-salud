@@ -26,6 +26,7 @@ from datetime import date
 
 from _lib.cache import load, save
 from _lib.tz import ahora, hoy
+from _lib.zapatillas import lineas_carrera
 
 KEY_RACES = "races"
 KEY_SIGNED = "races_signed"
@@ -318,7 +319,8 @@ def widget_info():
                   "names": [f"{r['name']} ({when_label(r)})" for r in news[:3]]}
 
 
-def coach_block():
+def coach_block(rec=None):
+    """rec: recomendador de zapatillas (_lib/zapatillas.py), si se quiere su línea."""
     rows = upcoming_signed(days=90)
     if not rows:
         return ""
@@ -328,4 +330,5 @@ def coach_block():
         extra = ", ".join(x for x in [r.get("dist"), r.get("place"), r.get("time")] if x)
         lines.append(f"- {DIAS[d.weekday()]} {d.isoformat()} (en {(d - hoy()).days} días): "
                      f"**{r['name']}**" + (f" ({extra})" if extra else ""))
+        lines.extend("  " + l for l in lineas_carrera(rec, r))
     return "\n".join(lines)

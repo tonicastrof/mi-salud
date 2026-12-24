@@ -1,0 +1,10 @@
+Fotos de las zapatillas. Nombres que espera api/zapatillas.json:
+
+  rebel-v5.jpg
+  sc-trainer-v3.jpg
+  evo-sl.jpg
+  vaporfly-3.jpg
+  alphafly-3.jpg
+
+Lo ideal: cuadradas, fondo blanco, unos 300x300 px y menos de 40 KB.
+Mientras falte una, la app enseña un icono en su lugar.
