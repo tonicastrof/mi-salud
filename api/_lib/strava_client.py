@@ -410,6 +410,9 @@ class StravaClient:
             "distance": lap.get("distance") or 0,
             "hr": round(lap.get("average_heartrate") or 0),
             "watts": round(lap.get("average_watts") or 0),
+            # Dónde cae en la grabación segundo a segundo
+            "i0": lap.get("start_index"),
+            "i1": lap.get("end_index"),
         } for lap in sorted(raw, key=lambda l: l.get("lap_index") or 0)]
 
     # ─── ZONAS ───

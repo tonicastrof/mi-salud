@@ -7,8 +7,12 @@ se pueden emparejar 1:1 con los pasos del plan y mirar en cada una:
 - la duración o distancia (¿recortaste o te pasaste?),
 - el objetivo: ritmo, FC (por zona o en ppm), velocidad o potencia.
 
-Si las vueltas no cuadran con los pasos (lo normal con la vuelta automática
-cada km), se corta la grabación segundo a segundo de Strava por los tiempos y
+El reloj también corta vuelta cada km DENTRO de un paso largo: esas vueltas se
+juntan hasta completar el paso. Y el último descanso de un bloque repetido casi
+nunca existe: Garmin pasa de la última serie a lo siguiente (ver align y
+sin_descansos_saltados).
+
+Si aun así las vueltas no cuadran con los pasos, se corta la grabación segundo a segundo de Strava por los tiempos y
 distancias de cada paso del plan, y se mide cada tramo. Así además se sabe qué
 parte del tiempo estuviste dentro del rango, no solo la media. Solo si tampoco
 hay grabación se compara el total.
@@ -16,6 +20,7 @@ hay grabación se compara el total.
 Con eso sale una nota de 0 a 100 y unas frases de entrenador.
 """
 import hashlib
+import math
 from bisect import bisect_left
 
 EASY = {"warmup": "calentamiento", "recovery": "recuperaciones",
@@ -26,7 +31,7 @@ POINTS = {"ok": 1.0, "warn": 0.5, "bad": 0.0}
 def cache_key(activity_id, workout):
     """Las vueltas de una actividad no cambian: el resultado se guarda para siempre."""
     tag = hashlib.sha1(f"{workout.get('date')}|{workout.get('title')}".encode()).hexdigest()[:10]
-    return f"compliance:v2:{activity_id}:{tag}"
+    return f"compliance:v3:{activity_id}:{tag}"
 
 
 # ─── Formatos ───
@@ -50,35 +55,240 @@ def _pace(sec_km):
 # ─── Pasos ───
 
 def flatten(steps):
-    """Despliega las repeticiones: 6×(serie + recuperación) → 12 pasos."""
+    """Despliega las repeticiones: 6×(serie + recuperación) → 12 pasos.
+
+    Cada paso lleva `idx`, su wkt_step_index en el FIT (el grupo de repetición
+    ocupa un índice, detrás de sus pasos). El descanso que cierra un bloque va
+    marcado con `last_rest`, porque Garmin se lo suele saltar; si el entreno
+    dice que se salta (skipLastRestStep), ni aparece."""
+    return _flatten(steps, 0)[0]
+
+
+def _flatten(steps, idx):
     out = []
     for st in steps or []:
-        if "repeat" in st:
-            inner = flatten(st.get("steps"))
-            for i in range(int(st.get("repeat") or 1)):
-                out.extend(dict(x, rep=i + 1, reps=st["repeat"]) for x in inner)
-        else:
-            out.append(st)
+        if "repeat" not in st:
+            out.append(dict(st, idx=idx))
+            idx += 1
+            continue
+        inner, idx = _flatten(st.get("steps"), idx)
+        idx += 1
+        reps = int(st.get("repeat") or 1)
+        for i in range(reps):
+            vuelta = [dict(x, rep=i + 1, reps=st["repeat"]) for x in inner]
+            if i == reps - 1 and reps > 1 and len(vuelta) > 1 and vuelta[-1].get("type") in ("rest", "recovery"):
+                if st.get("skip_last_rest"):
+                    vuelta.pop()
+                else:
+                    vuelta[-1]["last_rest"] = True
+                    vuelta[-1]["keep_rest"] = st.get("skip_last_rest") is False
+            out.extend(vuelta)
+    return out, idx
+
+
+def _declared_skips(steps):
+    """¿Dice el propio entreno que se salta algún último descanso?"""
+    return any("repeat" in st and (
+        (st.get("skip_last_rest") and int(st.get("repeat") or 1) > 1) or _declared_skips(st.get("steps")))
+        for st in steps or [])
+
+
+AUTOLAP_M = (1000, 1609.34)
+
+
+def _is_autolap(lap):
+    return any(abs(lap["distance"] - m) <= 5 for m in AUTOLAP_M)
+
+
+def _step_time(end, lap):
+    """El reloj cuenta los pasos sin las pausas: de tiempo total y tiempo en
+    marcha, vale el que se acerque a lo pedido."""
+    return min((lap["elapsed"], lap["moving"] or lap["elapsed"]), key=lambda t: abs(t - end["value"]))
+
+
+def _ratio(step, lap):
+    end = step["end"]
+    return (_step_time(end, lap) if end["type"] == "time" else lap["distance"]) / end["value"]
+
+
+def _merge(laps):
+    """Varias vueltas seguidas del mismo paso → una."""
+    if len(laps) == 1:
+        return laps[0]
+    out = {k: sum(l[k] for l in laps) for k in ("elapsed", "moving", "distance")}
+    for k in ("hr", "watts"):
+        con = [(l[k], l["elapsed"]) for l in laps if l.get(k)]
+        t = sum(e for _, e in con)
+        out[k] = round(sum(v * e for v, e in con) / t) if t else 0
+    out["i0"], out["i1"] = laps[0].get("i0"), laps[-1].get("i1")
+    out["merged"] = True
     return out
 
 
+def _is_residue(laps):
+    """Al parar el reloj suele quedar una vuelta de unos segundos al final."""
+    return len(laps) == 1 and (laps[0]["elapsed"] < 60 or laps[0]["distance"] < 150)
+
+
 def align(flat, laps):
-    """Empareja pasos y vueltas; None si no cuadran."""
+    """Empareja pasos y vueltas: [(paso, vuelta)], o None si no cuadran. Puede
+    faltar el último descanso de un bloque: ese paso no sale en la lista.
+
+    Si las vueltas traen el índice de paso del FIT (`step`) manda ese; si no,
+    se busca el reparto que mejor encaja con lo que dura cada paso."""
     laps = list(laps or [])
-    # Al parar el reloj suele quedar una vuelta de unos segundos al final
-    while len(laps) > len(flat) and laps and (laps[-1]["elapsed"] < 60 or laps[-1]["distance"] < 150):
-        laps.pop()
-    if not flat or len(laps) != len(flat):
+    if not flat or not laps:
         return None
-    # Mismo número no basta: con la vuelta automática cada km puede coincidir
-    # por casualidad. Cada vuelta tiene que parecerse a su paso.
-    medidos = [(st["end"], lp) for st, lp in zip(flat, laps) if _has_end(st)]
-    if medidos:
-        parecidos = sum(0.6 <= (lp["elapsed"] if e["type"] == "time" else lp["distance"]) / e["value"] <= 1.4
-                        for e, lp in medidos)
-        if parecidos < 0.7 * len(medidos):
+    groups = _by_index(flat, laps) or _by_fit(flat, laps)
+    if not groups:
+        return None
+    pairs = [(flat[i], _merge(laps[a:b])) for i, a, b in groups]
+    # Los segundos hasta parar el reloj son vuelta a la calma, si no la alargan
+    st, (_, a, b) = pairs[-1][0], groups[-1]
+    if st.get("type") == "cooldown" and _is_residue(laps[b:]):
+        full = _merge(laps[a:])
+        if not _has_end(st) or _ratio(st, full) <= 1.10:
+            pairs[-1] = (st, full)
+    return pairs
+
+
+def _by_index(flat, laps):
+    """Por wkt_step_index: vueltas seguidas con el mismo índice son un paso."""
+    if laps[0].get("step") is None:
+        return None
+    runs = []
+    for j, lp in enumerate(laps):
+        if lp.get("step") is None:
+            if any(x.get("step") is not None for x in laps[j:]):
+                return None
+            break                       # lo grabado después del entreno
+        if runs and runs[-1][0] == lp["step"]:
+            runs[-1][2] = j + 1
+        else:
+            runs.append([lp["step"], j, j + 1])
+    offset = runs[0][0] - flat[0]["idx"]
+    groups, k = [], 0
+    for i, st in enumerate(flat):
+        if k < len(runs) and runs[k][0] - offset == st["idx"]:
+            groups.append((i, runs[k][1], runs[k][2]))
+            k += 1
+        elif not st.get("last_rest"):
             return None
-    return list(zip(flat, laps))
+    return groups if k == len(runs) else None
+
+
+SKIP_COST, SPLIT_COST, TAIL_COST = 0.05, 0.1, 0.3
+
+
+def _by_fit(flat, laps):
+    """Reparto de menor coste. Un paso son una o más vueltas seguidas, y todas
+    menos la última tienen que ser vueltas automáticas (de 1 km clavado)."""
+    n, m = len(flat), len(laps)
+    # Solo vueltas de 1 km: el reloj no cortó por pasos
+    if m > 1 and all(_is_autolap(l) for l in laps[:-1]) \
+            and any(_has_end(st) and st["end"]["type"] == "time" for st in flat[:-1] or flat):
+        return None
+    best = [{} for _ in range(n + 1)]        # best[paso][vuelta] = (coste, grupos)
+    best[0][0] = (0.0, ())
+
+    def offer(i, j, cost, groups):
+        if j not in best[i] or cost < best[i][j][0]:
+            best[i][j] = (cost, groups)
+
+    for i, st in enumerate(flat):
+        for j, (cost, groups) in best[i].items():
+            if st.get("last_rest") and not (j < m and _is_that_rest(st, laps[j])):
+                offer(i + 1, j, cost + SKIP_COST, groups)
+            for b in range(j + 1, m + 1):
+                c = cost
+                if _has_end(st):
+                    c += min(1.0, abs(_ratio(st, _merge(laps[j:b])) - 1))
+                if _is_autolap(laps[b - 1]) and not (_has_end(st) and st["end"]["type"] == "distance"):
+                    c += SPLIT_COST          # acabar justo en el km sería casualidad
+                offer(i + 1, b, c, groups + ((i, j, b),))
+                if not _is_autolap(laps[b - 1]):
+                    break
+    ends = [(c + (0 if j == m or _is_residue(laps[j:]) else TAIL_COST), g)
+            for j, (c, g) in best[n].items() if g]
+    if not ends:
+        return None
+    groups = min(ends, key=lambda x: x[0])[1]
+
+    # Que sea el mejor reparto no basta: la mayoría de pasos tienen que parecerse
+    # a sus vueltas, y más de cerca si hubo que juntar vueltas o saltar descansos
+    if n == 1 and groups[0][2] - groups[0][1] > 1:
+        return None                          # rodaje: mejor la grabación entera
+    taken = {i: (a, b) for i, a, b in groups}
+    for i in range(1, n):
+        # Si falta un descanso, la serie de antes tiene que estar: si no, lo que
+        # pasó es que te dejaste una serie
+        if i not in taken and _has_end(flat[i - 1]) and i - 1 in taken \
+                and not 0.75 <= _ratio(flat[i - 1], _merge(laps[slice(*taken[i - 1])])) <= 1.25:
+            return None
+    ratios = [(_ratio(flat[i], _merge(laps[a:b])), flat[i]["end"]) for i, a, b in groups if _has_end(flat[i])]
+    adjusted = len(groups) < n or any(b - a > 1 for _, a, b in groups)
+    if adjusted and sum(not 0.6 <= r <= 1.4 for r, _ in ratios[:-1]) > 1:
+        return None
+    ok = sum(abs(r - 1) <= 0.10 or (e["type"] == "time" and abs(r - 1) * e["value"] <= 3) if adjusted
+             else 0.6 <= r <= 1.4 for r, e in ratios)
+    return groups if ok >= 0.7 * len(ratios) else None
+
+
+def _is_that_rest(step, lap):
+    """La vuelta dura justo lo que ese descanso: existió."""
+    if not _has_end(step) or (_is_autolap(lap) and step["end"]["type"] == "time"):
+        return False
+    return abs(_ratio(step, lap) - 1) <= 0.03
+
+
+def _with_samples(pairs, streams):
+    """Añade a cada vuelta su trozo de grabación, para el % del tiempo en rango."""
+    n = len((streams or {}).get("time") or [])
+    out = []
+    for st, lp in pairs:
+        i0, i1 = lp.get("i0"), lp.get("i1")
+        if i0 is not None and i1 is not None and i0 <= i1 < n:
+            lp = dict(lp, samples=_segment_stats(streams, i0, i1, False)["samples"])
+        out.append((st, lp))
+    return out
+
+
+def sin_descansos_saltados(flat, streams):
+    """Sin vueltas que lo digan, el último descanso de cada bloque se reconoce
+    por el ritmo: si ese tramo se parece más a lo que viene después que a los
+    otros descansos del bloque, no existió. → (pasos, si se saltó alguno)"""
+    skipped = False
+    i = 0
+    while i < len(flat):
+        st = flat[i]
+        if not st.get("last_rest") or st.get("keep_rest"):
+            i += 1
+            continue
+        segs = segment(flat, streams)
+        if not segs or not segs[-1]["has_distance"]:
+            return flat, skipped
+        if segs[i]["elapsed"] < 5:           # la actividad acabó antes
+            flat = flat[:i] + flat[i + 1:]
+            continue
+
+        def speed(seg):
+            return max(seg["distance"] / seg["elapsed"], 0.3)
+
+        here = speed(segs[i])
+        others = [speed(g) for s, g in zip(flat[:i], segs) if s["idx"] == st["idx"] and g["elapsed"] >= 5]
+        rest = sum(others) / len(others) if others else here
+        after = speed(segs[i + 1]) if i + 1 < len(segs) and segs[i + 1]["elapsed"] >= 20 else None
+        if after is None:
+            real = here <= rest * 1.15
+        else:
+            real = (abs(math.log(rest / after)) > 0.03
+                    and abs(math.log(here / rest)) < abs(math.log(here / after)))
+        if real:
+            i += 1
+        else:
+            flat = flat[:i] + flat[i + 1:]
+            skipped = True
+    return flat, skipped
 
 
 def _has_end(step):
@@ -123,6 +333,11 @@ def segment(flat, streams):
             bounds[k] = (i0, j, False)
             j = i0
         bounds[stop] = (i, max(i, j), False)
+    # Los segundos hasta parar el reloj también son vuelta a la calma
+    i0, i1, cut = bounds[-1]
+    if flat[-1].get("type") == "cooldown" and i1 > i0 and _has_end(flat[-1]) \
+            and t[-1] - t[i1] < min(60, 0.1 * (t[i1] - t[i0])):
+        bounds[-1] = (i0, n - 1, cut)
     return [_segment_stats(streams, i0, i1, cut) for i0, i1, cut in bounds]
 
 
@@ -158,6 +373,7 @@ def _segment_stats(st, i0, i1, truncated):
         "hr": wmean(hrs),
         "watts": wmean(ws),
         "derived": True,
+        "has_distance": bool(d),
         "truncated": truncated,
         "samples": {"dt": dts, "v": vs, "hr": hrs},
     }
@@ -192,6 +408,8 @@ def _range_check(value, lo, hi, tol):
 def evaluate_step(step, lap, hr_zones=None):
     checks = []          # (estado, qué, sentido)
     end = step.get("end")
+    if not lap.get("derived") and _has_end(step) and end["type"] == "time":
+        lap = dict(lap, elapsed=_step_time(end, lap))
     if lap.get("derived") and lap["elapsed"] < 5:
         # La actividad terminó antes de llegar a este paso
         return _skipped(step)
@@ -394,9 +612,15 @@ def compare(workout, activity, laps, hr_zones=None, streams=None):
     flat = flatten(workout.get("steps"))
     if len(flat) == 1 and flat[0].get("type") == "interval":
         flat = [dict(flat[0], label="Carrera")]      # un rodaje no es «una serie»
+    skipped = _declared_skips(workout.get("steps"))
     pairs = align(flat, laps)
     method = "laps" if pairs else None
-    if not pairs and streams:
+    if pairs:
+        skipped = skipped or len(pairs) < len(flat)
+        pairs = _with_samples(pairs, streams)
+    elif streams:
+        flat, by_pace = sin_descansos_saltados(flat, streams)
+        skipped = skipped or by_pace
         segs = segment(flat, streams)
         if segs:
             pairs, method = list(zip(flat, segs)), "streams"
@@ -414,6 +638,11 @@ def compare(workout, activity, laps, hr_zones=None, streams=None):
         weight = sum(w for _, w in graded)
         score = round(100 * sum(r["points"] * w for r, w in graded) / weight) if weight else None
         notes = _coach_notes(rows)
+        if skipped:
+            # Informativo: el paso que falta ni sale en la lista ni puntúa
+            notes.append("Garmin pasa directamente a la vuelta a la calma tras la última serie."
+                         if pairs[-1][0].get("type") == "cooldown"
+                         else "Garmin se salta el último descanso del bloque.")
         out["steps"] = [{k: r[k] for k in ("label", "planned", "done", "status", "issues")} for r in rows]
     else:
         score, notes = _totals(workout, total_time, total_dist, flat, laps)
@@ -436,6 +665,10 @@ def _totals(workout, total_time, total_dist, flat, laps):
                                      (plan_d, total_dist, "Distancia", _km)):
         if not planned or not done:
             continue
+        if what == "Duración" and done < planned:
+            # Si Garmin se saltó el último descanso, ese tiempo no falta
+            planned = max(done, planned - sum(s["end"]["value"] for s in flat if s.get("last_rest")
+                                              and _has_end(s) and s["end"]["type"] == "time"))
         ratio = done / planned
         st = "ok" if abs(ratio - 1) <= 0.10 else "warn" if abs(ratio - 1) <= 0.20 else "bad"
         pts.append(POINTS[st])
