@@ -14,10 +14,11 @@ from .workouts import family
 
 DIARIO = "diario"
 CALIDAD = "calidad_y_largas"
-LLUVIA_TRAIL = "lluvia_trail"
+TRAIL = "trail"
+LLUVIA_TRAIL = "lluvia_trail"      # lluvia, y reserva de las de trail
 CORTA = "carrera_corta"
 MARATON = "maraton"
-ROLES = (DIARIO, CALIDAD, LLUVIA_TRAIL, CORTA, MARATON)
+ROLES = (DIARIO, CALIDAD, TRAIL, LLUVIA_TRAIL, CORTA, MARATON)
 ROLES_COMPETICION = (CORTA, MARATON)
 
 # Tipos de carrera de races.tipo() que no van por asfalto
@@ -109,6 +110,10 @@ def _a_ritmo_de_carrera(w, u):
     return bool(re.search(RITMO_CARRERA, txt.lower().replace("_", " "))) or paso_rapido(w, u) is not None
 
 
+def es_entreno_trail(w):
+    return bool(re.search(r"trail|monta[ñn]a", f"{w.get('sport_key')} {w.get('title')}".lower()))
+
+
 def _bajo_techo(w):
     return bool(re.search(r"treadmill|cinta|indoor", f"{w.get('sport_key')} {w.get('title')}".lower()))
 
@@ -142,7 +147,7 @@ def es_10k(r, u):
 def regla_carrera(r, u):
     """Regla 1."""
     if es_trail(r, u):
-        return LLUVIA_TRAIL, r["type"] if r.get("type") in FUERA_DE_ASFALTO else "Desnivel alto"
+        return TRAIL, r["type"] if r.get("type") in FUERA_DE_ASFALTO else "Desnivel alto"
     km = km_carrera(r)
     if es_media_o_maraton(r, u):
         return MARATON, "Maratón" if km > 40 else "Media maratón" if km < 22 else f"Carrera de {km:g} km".replace(".", ",")
@@ -152,12 +157,15 @@ def regla_carrera(r, u):
 
 
 def regla_entreno(w, u):
-    """Reglas 4, 5, 6 y 8. None si no es un entreno de correr.
+    """Reglas 4, 5, 6 y 8. None si no es un entreno de correr. Por el monte
+    manda el terreno: van con las de trail aunque lleven series o sean largos.
 
     La 8 se cumple porque aquí nunca se devuelve un rol de competición
     (zapatillas.py lo vuelve a filtrar al buscar reservas)."""
     if family(w.get("sport_key") or w.get("sport")) != "run":
         return None
+    if es_entreno_trail(w):
+        return TRAIL, "Entreno de trail"
     tipo = tipo_entreno(w)
 
     # 4. Bloques rápidos, dure lo que dure
@@ -180,7 +188,7 @@ def regla_entreno(w, u):
 def candidata_alphafly(w, primera, u):
     """Regla 2: ¿sirve para probar las de maratón antes de `primera`, la primera
     media/maratón a la vista? Tempo, o tirada larga con bloques a ritmo de carrera."""
-    if not primera or not regla_entreno(w, u):
+    if not primera or es_entreno_trail(w) or not regla_entreno(w, u):
         return False
     dias = _dias(w, primera)
     if not u["prueba_semanas_min"] * 7 <= dias <= u["prueba_semanas_max"] * 7:
@@ -194,7 +202,7 @@ def candidata_alphafly(w, primera, u):
 
 def candidata_vaporfly(w, carrera, u):
     """Regla 3: sesión de calidad en los 7 días previos a un 10K."""
-    if not es_10k(carrera, u) or not regla_entreno(w, u) or not 1 <= _dias(w, carrera) <= 7:
+    if not es_10k(carrera, u) or es_entreno_trail(w) or not regla_entreno(w, u) or not 1 <= _dias(w, carrera) <= 7:
         return False
     return es_calidad(w, u) and tipo_entreno(w) not in ("Base", "Recuperación", "Sprint")      # regla 8
 

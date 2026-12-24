@@ -266,7 +266,8 @@ el informe sale debajo de cada uno, y al final va el desgaste del material.
 - La lluvia fuerte (10 mm o más ese día) no cambia la zapatilla: solo añade la
   de lluvia como alternativa en los rodajes suaves que no son largos.
 - El calendario de carreras no trae el desnivel: «trail» se decide por el tipo
-  de prueba (Trail, Cross o Andaina).
+  de prueba (Trail, Cross o Andaina). Los entrenos de trail de Garmin también
+  van con las de trail; si se gastan, la reserva es la de lluvia.
 
 ## Entrenador IA (Claude)
 

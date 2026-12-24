@@ -12,7 +12,8 @@ GEAR = [{"id": "g1", "name": "New Balance FuelCell Rebel v5", "type": "Shoe", "d
         {"id": "g2", "name": "New Balance FuelCell SC Trainer v3", "type": "Shoe", "distance_km": 200},
         {"id": "g28701670", "name": "Adidas Adizero EVO SL", "type": "Shoe", "distance_km": 643},
         {"id": "g26150866", "name": "Nike Vaporfly 3", "type": "Shoe", "distance_km": 268},
-        {"id": "g5", "name": "Nike Alphafly 3", "type": "Shoe", "distance_km": 10}]
+        {"id": "g5", "name": "Nike Alphafly 3", "type": "Shoe", "distance_km": 10},
+        {"id": "g6", "name": "Joma Rase", "type": "Shoe", "distance_km": 50}]
 
 
 def dia(n):
@@ -64,9 +65,9 @@ def sugeridas(ws):
     (carrera(10), "Vaporfly"),
     (carrera(5), "Vaporfly"),
     (carrera(None), "Vaporfly"),
-    (carrera(42.195, type="Trail"), "EVO SL"),
-    (carrera(8, type="Cross"), "EVO SL"),
-    (dict(carrera(21.0975), elevation_m=900), "EVO SL"),
+    (carrera(42.195, type="Trail"), "Joma Rase"),
+    (carrera(8, type="Cross"), "Joma Rase"),
+    (dict(carrera(21.0975), elevation_m=900), "Joma Rase"),
     (dict(carrera(21.0975), elevation_m=150), "Alphafly"),
 ])
 def test_regla_1_carreras(config, r, esperada):
@@ -150,6 +151,14 @@ def test_regla_4_a_4_15_justos_no_es_rapido(config):
     assert corto(uno(rec(config), entreno(steps=[paso(255)]))) == "Rebel v5"
 
 
+@pytest.mark.parametrize("w", [
+    entreno("Base", sport_key="trail_running"), entreno("Tempo", sport_key="trail_running"),
+    entreno("Tirada larga por montaña", 120)])
+def test_entrenos_de_trail(config, w):
+    z = uno(rec(config, [carrera(10, n=5), carrera(42.195, n=30)]), w, {dia(1)})
+    assert z["corto"] == "Joma Rase" and not z["sugerencias"]
+
+
 # ─── Reglas 5 y 6: largas y suaves ───
 
 @pytest.mark.parametrize("w, esperada", [
@@ -221,7 +230,9 @@ def test_reservas_por_desgaste(config):
     z = uno(rec(config, km={"g1": 701}), entreno())
     assert z["corto"] == "SC Trainer" and "Rebel v5 superó su vida útil" in z["motivo"]
     assert corto(uno(rec(config, km={"g2": 801}), entreno("Tempo"))) == "Rebel v5"
-    assert corto(rec(config, km={"g28701670": 751}).carrera(carrera(20, type="Trail"))) == "Rebel v5"
+    trail = carrera(20, type="Trail")
+    assert corto(rec(config, km={"g6": 701}).carrera(trail)) == "EVO SL"
+    assert corto(rec(config, km={"g6": 701, "g28701670": 751}).carrera(trail)) == "Rebel v5"
 
 
 def test_reservas_por_inactiva(config):

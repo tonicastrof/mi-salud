@@ -522,7 +522,7 @@ const Zapatilla=React.memo(function Zapatilla({z,t,style}){
       h(Foto,{src:s.foto,s:28,t}),
       h("div",{style:{fontSize:12,color:t.sb,lineHeight:1.4}},h("strong",{style:{color:t.ac,fontWeight:600}},"Sugerencia · "),s.texto,s.aviso?" ("+s.aviso.replace("⚠️ ","")+")":""))));
 });
-const ROL_Z={diario:"Diario",calidad_y_largas:"Calidad y largas",lluvia_trail:"Lluvia y trail",carrera_corta:"Hasta 10K",maraton:"Media y maratón"};
+const ROL_Z={diario:"Diario",calidad_y_largas:"Calidad y largas",trail:"Trail",lluvia_trail:"Lluvia",carrera_corta:"Hasta 10K",maraton:"Media y maratón"};
 const Material=React.memo(function Material({info,t}){
   if(!info||!(info.material||[]).length)return null;
   const prev=(z)=>!z.activa?"Retirada":z.limite?nf(z.km_semana)+" km/sem · límite hacia "+pDate(z.limite).toLocaleDateString("es",{month:"short",year:"numeric"}):

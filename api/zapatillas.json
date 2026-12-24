@@ -2,7 +2,7 @@
   "_ayuda": [
     "gear_id: el id de Strava (g + número). Con null se busca por el nombre en tu material de Strava.",
     "foto: ruta dentro de public/ (public/zapatillas/rebel-v5.jpg se escribe /zapatillas/rebel-v5.jpg).",
-    "rol: diario, calidad_y_largas, lluvia_trail, carrera_corta o maraton.",
+    "rol: diario, calidad_y_largas, trail, lluvia_trail (lluvia, y reserva en trail), carrera_corta o maraton.",
     "activa: false para retirarla; se usará la siguiente opción de «reservas»."
   ],
   "zapatillas": [
@@ -50,11 +50,21 @@
       "rol": "maraton",
       "km_max": 450,
       "activa": true
+    },
+    {
+      "nombre": "Joma Rase",
+      "corto": "Joma Rase",
+      "gear_id": null,
+      "foto": "/zapatillas/joma-rase.jpg",
+      "rol": "trail",
+      "km_max": 700,
+      "activa": true
     }
   ],
   "reservas": {
     "diario": "calidad_y_largas",
     "calidad_y_largas": "diario",
+    "trail": "lluvia_trail",
     "lluvia_trail": "diario",
     "carrera_corta": "calidad_y_largas",
     "maraton": "carrera_corta"
