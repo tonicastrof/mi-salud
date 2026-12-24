@@ -153,3 +153,143 @@ def test_se_acabo_antes_de_tiempo():
     c = compare(BASE_COACH, {"name": "Rodaje"}, km_laps(st), HR_ZONES, st)
     assert "duración corto" in c["steps"][0]["issues"]
     assert any("Recortaste" in n for n in c["notes"])
+
+
+# ─── El último descanso del bloque, que Garmin se salta ───
+
+NOTA_SALTO = "Garmin pasa directamente a la vuelta a la calma tras la última serie."
+
+
+def paso(tipo, label, seg, **extra):
+    return dict({"type": tipo, "label": label, "duration": f"{seg} s", "target": None,
+                 "end": {"type": "time", "value": seg}, "goal": None}, **extra)
+
+
+def entreno(reps, serie, descanso, calor=900, calma=600, tipo="rest", **grupo):
+    return {"date": "2026-12-24", "title": "X", "duration_sec": calor + reps * (serie + descanso) + calma,
+            "steps": [paso("warmup", "Calentamiento", calor),
+                      dict({"repeat": reps, "steps": [paso("interval", "Serie", serie),
+                                                      paso(tipo, "Descanso", descanso)]}, **grupo),
+                      paso("cooldown", "Vuelta a la calma", calma)]}
+
+
+SPRINT = entreno(9, 10, 180)
+# Las vueltas del sprint del 2026-12-24, tal cual están en Strava: una por paso
+# y además una cada km dentro del calentamiento y de la vuelta a la calma
+CALOR = [(291, 1000), (275, 1000), (266, 1000), (68, 258.08)]
+SERIES = [(10, 58), (180, 437), (10, 68), (180, 174), (10, 67), (180, 178), (10, 65), (180, 172), (10, 70),
+          (180, 169), (10, 69), (180, 162), (10, 71), (180, 93), (10, 70), (180, 129), (10, 69)]
+CALMA = [(276, 1000), (269, 1000), (54, 203.93), (9, 9.51)]
+
+
+def vueltas(*tramos):
+    return [lap(s, m) for t in tramos for s, m in t]
+
+
+def stream_de(laps_):
+    return grabacion([(l["elapsed"], l["distance"] / l["elapsed"], l["hr"]) for l in laps_])
+
+
+def comprobar_sprint(c):
+    assert [s["label"] for s in c["steps"]][-2:] == ["Serie 9/9", "Vuelta a la calma"]
+    assert not any(s["label"] == "Descanso 9/9" for s in c["steps"])
+    assert c["steps"][-1]["done"].startswith("10:08") and c["steps"][-1]["status"] in ("ok", None)
+    assert c["steps"][-1]["issues"] == []
+    assert NOTA_SALTO in c["notes"] and not any("Recortaste" in n for n in c["notes"])
+
+
+def test_sprint_real_sin_ultimo_descanso():
+    laps_ = vueltas(CALOR, SERIES, CALMA)
+    for streams in (None, stream_de(laps_)):
+        c = compare(SPRINT, {"name": "Sprint"}, laps_, HR_ZONES, streams)
+        assert c["method"] == "laps" and c["score"] == 100
+        assert c["steps"][-1]["status"] == "ok"
+        comprobar_sprint(c)
+
+
+def test_sprint_por_ritmo_si_las_vueltas_no_sirven():
+    st = stream_de(vueltas(CALOR, SERIES, CALMA))
+    c = compare(SPRINT, {"name": "Sprint"}, km_laps(st), HR_ZONES, st)
+    assert c["method"] == "streams"
+    comprobar_sprint(c)
+
+
+def test_ultimo_descanso_que_si_existe():
+    laps_ = vueltas(CALOR, SERIES, [(180, 150)], CALMA)
+    st = stream_de(laps_)
+    for ls, metodo in ((laps_, "laps"), (km_laps(st), "streams")):
+        c = compare(SPRINT, {"name": "Sprint"}, ls, HR_ZONES, st)
+        assert c["method"] == metodo
+        assert [s["label"] for s in c["steps"]][-2:] == ["Descanso 9/9", "Vuelta a la calma"]
+        assert c["steps"][-2]["done"].startswith("3:00") and c["steps"][-1]["done"].startswith("10:08")
+        assert NOTA_SALTO not in c["notes"]
+
+
+def test_sin_vuelta_automatica_la_vuelta_residual_no_despista():
+    # Tantas vueltas como pasos (falta un descanso, sobra la de parar el reloj)
+    c = compare(entreno(4, 240, 120), {"name": "X"},
+                vueltas([(900, 2600)], [(240, 1010), (120, 300)] * 3, [(240, 1010), (600, 1700), (8, 10)]), HR_ZONES)
+    assert len(c["steps"]) == 9 and c["score"] == 100
+    assert c["steps"][-1]["done"].startswith("10:08")
+
+
+def test_descanso_que_dura_como_un_km_de_la_calma():
+    # 2×15' con 5' de descanso: el primer km de la calma también dura casi 5'
+    c = compare(entreno(2, 900, 300, calor=600), {"name": "Tempo"}, vueltas(
+        [(300, 1000), (284, 1000), (16, 57)], [(217, 1000), (223, 1000), (223, 1000), (225, 1000), (12, 54)],
+        [(299, 936)], [(228, 1000), (228, 1000), (225, 1000), (219, 984)],
+        [(292, 1000), (283, 1000), (24, 88), (7, 20)]), HR_ZONES)
+    assert [s["label"] for s in c["steps"]] == ["Calentamiento", "Serie 1/2", "Descanso 1/2", "Serie 2/2",
+                                                "Vuelta a la calma"]
+    assert c["score"] == 100 and c["steps"][-1]["done"].startswith("10:06")
+
+
+def test_calma_recortada_de_verdad_sigue_contando():
+    c = compare(SPRINT, {"name": "Sprint"}, vueltas(CALOR, SERIES, [(276, 1000), (24, 80)]), HR_ZONES)
+    assert c["steps"][-1]["done"].startswith("5:00") and c["steps"][-1]["status"] == "bad"
+    assert any("Recortaste vuelta a la calma" in n for n in c["notes"])
+
+
+def test_saltarse_una_serie_no_se_disimula():
+    flat = flatten(SPRINT["steps"])
+    assert align(flat, vueltas(CALOR, SERIES[:-2], CALMA)) is None
+
+
+def test_indice_de_paso_del_fit():
+    # 0 calentamiento, 1 serie, 2 descanso, 3 (grupo), 4 vuelta a la calma.
+    # Con índices da igual lo que dure cada cosa: aquí la última serie se quedó en 4 s
+    laps_ = vueltas(CALOR, SERIES[:-1], [(4, 25)], CALMA)
+    for lp, idx in zip(laps_, [0] * 4 + [1, 2] * 8 + [1] + [4] * 3 + [None]):
+        lp["step"] = idx
+    c = compare(SPRINT, {"name": "Sprint"}, laps_, HR_ZONES)
+    assert [s["label"] for s in c["steps"]][-2:] == ["Serie 9/9", "Vuelta a la calma"]
+    assert c["steps"][-1]["done"].startswith("10:08") and NOTA_SALTO in c["notes"]
+    assert c["steps"][-2]["done"].startswith("0:04")
+    # Con el último descanso grabado
+    for lp in laps_:
+        lp.pop("step")
+    laps_[-4:-4] = [lap(100, 90)]
+    for lp, idx in zip(laps_, [0] * 4 + [1, 2] * 9 + [4] * 3 + [None]):
+        lp["step"] = idx
+    c = compare(SPRINT, {"name": "Sprint"}, laps_, HR_ZONES)
+    assert c["steps"][-2]["label"] == "Descanso 9/9" and c["steps"][-2]["done"].startswith("1:40")
+
+
+def test_skip_last_rest_del_entreno():
+    w = entreno(9, 10, 180, skip_last_rest=True)
+    assert len(flatten(w["steps"])) == 19 and len(flatten(SPRINT["steps"])) == 20
+    st = stream_de(vueltas(CALOR, SERIES, CALMA))
+    comprobar_sprint(compare(w, {"name": "Sprint"}, km_laps(st), HR_ZONES, st))
+
+
+def test_dos_bloques_saltan_cada_uno_su_descanso():
+    grupo = {"repeat": 3, "steps": [paso("interval", "Serie", 15), paso("rest", "Descanso", 180)]}
+    w = {"date": "2026-10-09", "title": "Sprints", "steps": [
+        paso("warmup", "Calentamiento", 900), grupo, paso("recovery", "Recuperación", 300), grupo,
+        paso("cooldown", "Vuelta a la calma", 600)]}
+    bloque = [(15, 97), (180, 300), (15, 98), (180, 230), (15, 98)]
+    c = compare(w, {"name": "X"}, vueltas([(285, 1000), (283, 1000), (279, 1000), (53, 171)], bloque,
+                                          [(300, 950)], bloque, [(275, 1000), (271, 1000), (53, 180)],
+                                          [(280, 1000), (11, 38)]), HR_ZONES)
+    assert len(c["steps"]) == 13 and c["score"] == 100
+    assert c["steps"][-1]["done"].startswith("9:59")      # lo corrido después no cuenta

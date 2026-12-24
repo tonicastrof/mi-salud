@@ -58,6 +58,19 @@ def find_done(date, title):
     return None, None, strava
 
 
+def with_step_indexes(w, laps):
+    """Con repeticiones, pregunta a Garmin de qué paso es cada vuelta. Es una
+    ayuda: si Garmin falla se empareja por lo que dura cada paso."""
+    if not laps or not any("repeat" in st for st in w.get("steps") or []):
+        return laps
+    try:
+        g = GarminClient()
+        return g.add_step_indexes(w["date"], laps) if g.connect() else laps
+    except Exception as e:
+        print(f"índices de paso de Garmin: {e}")
+        return laps
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not authorized(self.headers):
@@ -113,10 +126,13 @@ class handler(BaseHTTPRequestHandler):
                     return
                 laps = s.get_laps(act["id"])
                 hr_zones = (strava.get("zones") or {}).get("heartrate") or []
-                # Con la vuelta automática cada km las vueltas no son los pasos:
-                # entonces hace falta la grabación entera para cortarla por el plan
+                laps = with_step_indexes(w, laps)
+                # Con la vuelta automática cada km hace falta la grabación entera:
+                # para cortarla por el plan si las vueltas no son los pasos, y para
+                # el % del tiempo en rango si hubo que juntar varias en un paso
                 streams = None
-                if align(flatten(w.get("steps")), laps) is None:
+                pairs = align(flatten(w.get("steps")), laps)
+                if pairs is None or any(lp.get("merged") for _, lp in pairs):
                     streams = s.get_raw_streams(act["id"])
                 result = compare(w, act, laps, hr_zones, streams)
                 if laps or streams:

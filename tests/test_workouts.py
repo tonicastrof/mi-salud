@@ -109,3 +109,39 @@ def test_tipos_por_titulo():
     assert kind("Recuperación") == "Recuperación"
     assert kind("Tirada larga") == "Larga"
     assert kind("Paseo") == ""
+
+
+def test_skip_last_rest_step():
+    assert _parse_workout({"date": "2026-10-08"}, DETAIL)["steps"][1]["skip_last_rest"] is None
+    seg = DETAIL["workoutSegments"][0]["workoutSteps"]
+    d = dict(DETAIL, workoutSegments=[{"workoutSteps": [seg[0], dict(seg[1], skipLastRestStep=True), seg[2]]}])
+    assert _parse_workout({"date": "2026-10-08"}, d)["steps"][1]["skip_last_rest"] is True
+
+
+def test_indices_de_paso_desde_las_vueltas_de_garmin():
+    class Api:
+        def get_activities_by_date(self, a, b):
+            return [{"activityId": 1}, {"activityId": 2}]
+
+        def get_activity_splits(self, aid):
+            durs = [500, 10, 180] if aid == 1 else [900.4, 10.0, 180.2]
+            return {"lapDTOs": [{"duration": d, "wktStepIndex": i} for i, d in enumerate(durs)]}
+
+    g = GarminClient()
+    g.client = Api()
+    laps = [{"elapsed": s, "moving": s} for s in (900, 9, 180)]
+    assert [lp["step"] for lp in g.add_step_indexes("2026-12-24", laps)] == [0, 1, 2]
+    otras = [{"elapsed": 60, "moving": 60}] * 3
+    assert g.add_step_indexes("2026-12-24", otras) == otras
+
+
+def test_si_garmin_falla_las_vueltas_siguen(monkeypatch):
+    plan = load_endpoint("plan")
+
+    class Roto:
+        def connect(self):
+            raise RuntimeError("bloqueado")
+
+    monkeypatch.setattr(plan, "GarminClient", Roto)
+    laps = [{"elapsed": 1}]
+    assert plan.with_step_indexes({"date": "2026-12-24", "steps": [{"repeat": 2, "steps": []}]}, laps) == laps

@@ -579,6 +579,21 @@ class GarminClient:
                 return d
         return None
 
+    def add_step_indexes(self, date, laps):
+        """Apunta en cada vuelta de Strava a qué paso del entreno pertenece
+        (`step`, el wkt_step_index del FIT). Strava no lo da; Garmin sí, en las
+        vueltas de la misma actividad, que se reconoce porque sus vueltas duran
+        lo mismo. Si no aparece, devuelve las vueltas tal cual."""
+        for act in (self.client.get_activities_by_date(date, date) or [])[:5]:
+            splits = self.client.get_activity_splits(act.get("activityId")) or {}
+            dtos = splits.get("lapDTOs") or []
+            if len(dtos) != len(laps) or all(d.get("wktStepIndex") is None for d in dtos):
+                continue
+            if all(min(abs((d.get("duration") or 0) - lp[k]) for k in ("elapsed", "moving")) <= 3
+                   for d, lp in zip(dtos, laps)):
+                return [dict(lp, step=d.get("wktStepIndex")) for d, lp in zip(dtos, laps)]
+        return laps
+
     # ─── SNAPSHOT ───
 
     def get_full_snapshot(self):
@@ -717,6 +732,8 @@ def _parse_steps(steps):
             out.append({
                 "repeat": int(st.get("numberOfIterations") or st.get("endConditionValue") or 1),
                 "steps": _parse_steps(st.get("workoutSteps")),
+                # True/False si Garmin lo dice; None si no viene
+                "skip_last_rest": st.get("skipLastRestStep"),
             })
             continue
         kind = _key(st, "stepType")
